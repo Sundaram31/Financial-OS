@@ -1862,3 +1862,202 @@ rule's `background`/`color` values changed; `.match-tag`'s base rule, `.tag.gree
 are byte-identical to before).
 
 Files touched: `/home/user/Financial-OS/portfolio/index.html`.
+
+### Feature (2026-12-01) — Portfolio Signals: four rule-based, honesty-gated portfolio-hygiene flags
+Built per explicit scoping direction: a separate "technical indicators" piece and a "fundamental
+buy advice" piece were both declined up front — no market prediction, no fabricated opinion,
+nothing requiring data this app doesn't actually have. What's left, and what this builds, is
+**portfolio hygiene signals**: four independent, deterministic flags computed entirely from data
+already in Portfolio Tracker (plus, for two of them, numbers the user explicitly types in
+themselves — never auto-computed or suggested). A new "Portfolio signals" card sits on the
+**Dashboard tab**, right after the existing Asset allocation and Diversification check cards (and
+before "By account") — chosen over a dedicated 5th tab because all four signals are read-only
+summaries of data that already lives on Dashboard/Holdings, and this app's own convention (e.g.
+the Diversification check, Top gainers/losers) is to surface "what's my situation right now"
+checks on Dashboard rather than behind a separate tab. A prominent one-line framing banner sits at
+the top of the card: **"Rule-based flags only — not investment advice."** — stated plainly to the
+user, not just in code comments, exactly as asked.
+
+**1. Concentration — "reduce" flag, per individual holding (`computeConcentrationSignals`).**
+Reuses `computeConcentration()` verbatim — the exact same INR-convertible `priced`/`totalINR`
+denominator (and the same honest USD-unconverted exclusion) the existing "Diversification check"
+card already uses — rather than re-deriving a parallel calculation. Deliberately a DIFFERENT shape
+than that card's own top-2-combined check: this flags any SINGLE holding over a user-editable % of
+the total (default **20%**, per the task's suggested 15-20% range), never phrased as certain
+advice ("consider reducing — concentrated position... not a prediction of what it will do next").
+
+**2. Tax timing — a timing fact, not a "wait"/"sell" instruction (`computeTaxTimingSignals`).**
+Reuses `holdingPeriodDays()`/`LTCG_HOLDING_DAYS` **verbatim** — the exact `days > 365 ? LongTerm :
+ShortTerm` boundary already ported from ITRGenie elsewhere in this file (exactly 365 days held is
+still Short-Term). Flags a holding that (a) has a buy date, (b) currently shows a **gain**
+(`hasBuyPrice && gainAbs>0` — a loss or an unpriced holding is honestly skipped, never guessed),
+and (c) crosses from Short-Term to Long-Term within a configurable window (default **30 days**).
+States the real crossing date (`buyDate + 366 days`, hand-verified against the boundary) and cites
+the actual rates this app already uses elsewhere (Sec 111A flat 20% STCG vs. Sec 112A 12.5% LTCG,
+pooled ₹1,25,000/FY exemption) so the user understands *why* the date matters — phrased as "selling
+before `<date>` is still short-term... selling on or after gets long-term treatment instead," never
+"you should sell/wait."
+
+**3. User-set price alerts — reports the user's OWN rule back to them (`computePriceAlertSignals`).**
+Two new optional per-holding fields, `stopLoss`/`targetPrice` on `data.holdings[]` — default unset,
+**never auto-computed or suggested**, 100% the user's own number. Edited via a new "Your price
+alerts" table inside the Signals card itself (not the main Holdings table — see design decision
+below) listing every holding with its current price for reference and two small number inputs;
+writes directly to the holding on `change`, same inline-edit pattern as the existing Buy
+Price/Current Price columns. When `currentPrice` crosses either threshold, flags it with the exact
+wording asked for: *"crossed your stop-loss of ₹X — you said exit below this"* /
+*"crossed your target of ₹X — you said consider taking profit above this."* Honest-skip when
+`currentPrice` isn't real (`m.isStale` — a holding with no live/manual current price yet; comparing
+against `computeHoldingMetrics`'s own buyPrice-fallback display price would be dishonest here).
+**Design decision (not previously written down anywhere, flagging it as such):** the task left the
+UI location for this editor unspecified ("new optional fields on the holding" is a data-model
+instruction, not a placement one). Chose a dedicated small table inside the Signals card, scoped to
+this feature, over adding two more columns to the already-dense 11-column Holdings table — keeps
+that table focused on core position data and keeps the alert-setting UI next to where the resulting
+flag is actually explained. A future session could instead fold it into the Holdings table
+(following the existing Buy Price/Current Price inline-edit precedent) if that reads better in
+practice; nothing about the data model (`h.stopLoss`/`h.targetPrice`) would need to change either
+way.
+
+**4. Allocation drift — "rebalance" flag, pure arithmetic off the user's own target
+(`computeAllocationDriftSignals`).** Per the task's explicit instruction, the target-%-per-asset-
+type input was added **to the existing Asset allocation card** (`renderAllocationCard`) itself, not
+a new card — one small number input per asset type already shown in that card's legend/bar
+(`data.allocationTargets`, keyed by the *exact* `assetType` string already used by
+`computePortfolio().byAssetType`, e.g. `{Stock:60, 'Mutual Fund':20}`). Kept off a hardcoded
+`['Stock','ETF','Mutual Fund','Other']` list deliberately: bulk-paste/CSV import defaults an
+unspecified asset type to `'Equity'` (see the bulk-add handler), not `'Stock'` — a fixed list would
+silently fail to match that common real-world case, whereas keying off the data's own real
+`byAssetType` groupings (the same ones the chart/legend already render) can't drift from what's
+actually being charted. When actual allocation drifts more than a configurable threshold (default
+**10 percentage points**) from the user's own stated target, flags which type is over/under and the
+INR amount to buy/sell to correct it, computed as `target% × today's total value − actual value` —
+stated as a simple, explicit assumption ("at today's total portfolio value... roughly"), not a
+rebalancing optimizer. Hand-traced example (also the live-test fixture, see below): a ₹10,000
+portfolio at 80% Stock / 20% Mutual Fund, targets set to 60%/40%, correctly flags Stock "over-
+allocated by 20.0 points... sell about ₹2,000" and Mutual Fund "under-allocated by 20.0 points...
+buy about ₹2,000 more" — symmetric, as expected for a two-category split.
+**Known minor gap, flagged rather than silently left:** the target-%input row for a given asset
+type only renders while that type currently has nonzero value (it's generated off the chart's own
+`segs`, same list the bar/legend use) — if a type's value later drops to exactly 0, its input
+disappears from view even though a previously-set target for it is still stored *and* will still
+correctly appear in the drift flag (e.g. "flagged at 0% vs. a stale target"). The signal itself
+handles this correctly (it unions `byAssetType` keys with `allocationTargets` keys, not just the
+currently-nonzero ones); only the ability to *edit/clear* that stale target from the UI is
+temporarily lost until the type holds a nonzero value again. Not fixed here — would need either
+always rendering all 4 canonical categories (reopens the 'Equity'-vs-'Stock' mismatch risk above)
+or a separate "manage stale targets" affordance; a real design call for a future session, not a
+quick patch.
+
+**Shared editable thresholds** (`getSignalSettings()`/`SIGNAL_DEFAULTS`, `data.signalSettings`):
+concentration %, tax-timing window (days), allocation drift threshold (points) — defaults 20/30/10
+respectively, matching the task's own suggested examples — editable via a collapsed "Signal
+thresholds" panel at the bottom of the Signals card (same collapsible pattern as Live Prices
+settings), never silently hardcoded. `getSignalSettings()` merges onto defaults rather than
+requiring `data.signalSettings` to exist, so no backfill was needed for that key specifically (only
+`data.allocationTargets` needed an explicit backfill, in both `loadData()` and the Import JSON
+handler, since it's written into directly — `if(!data.allocationTargets || typeof
+data.allocationTargets !== 'object') data.allocationTargets = {}`).
+
+**Honesty invariants, verified by test, not just asserted in prose:** every one of the four signals
+honestly skips rather than fabricates when a required input is missing/unset — no buy date, no buy
+price, no live current price, no user-set stop-loss/target, no user-set allocation target, or a
+value that doesn't actually cross a threshold all correctly produce either no flag or an explicit
+"no target/alert set yet" message, never a guessed number. Reused `computeConcentration()`,
+`computeHoldingMetrics()`, `computePortfolio()`, `holdingPeriodDays()`/`LTCG_HOLDING_DAYS` verbatim
+throughout rather than re-deriving any of this module's existing math a second time.
+
+**Verified live with real headless Chromium** (`playwright` + a local `http-server`, driving the
+actual page over `http://`, saving to real `localStorage`, reading it back) — 40 checks across 5
+scenarios, all pass, each with a hand-traced numeric example:
+- **Concentration**: a 2-holding, ₹10,500 portfolio (BIGCO ₹10,000 + SMALL ₹500) — BIGCO hand-traced
+  to exactly 95.238…% → displayed "95.2%", correctly flagged over the default 20% line, SMALL
+  (4.8%) correctly not flagged; raising the threshold to 96% via the real Signal thresholds form
+  correctly clears BIGCO's flag.
+- **Tax timing**: 6 holdings covering every edge case by hand-traced day counts — 350 days held
+  (16 days from crossing, inside the 30-day window) flagged with the correct hand-traced crossing
+  date (`buyDate+366 days`); **exactly 365 days held flagged too** (confirms the boundary: 365 is
+  still Short-Term, 1 day from crossing); 1-day-held (far outside window), a holding at a loss, an
+  already-long-term (400 days) holding, and a holding with no buy date at all were all correctly
+  NOT flagged — the last one confirmed to not crash the page either.
+- **Price alerts**: set entirely through the real "Your price alerts" table inputs (not seeded
+  directly into storage) — a stop-loss crossed (current ₹80 ≤ stop ₹90) and a target crossed
+  (current ₹150 ≥ target ₹140) both produced the exact required phrasing; a holding with both
+  thresholds set but neither crossed, and a holding with a stop-loss set but no real current price
+  (`isStale`), were both correctly not flagged; reload-from-localStorage confirmed persistence.
+- **Allocation drift**: set entirely through the real Asset allocation card's new target-%
+  inputs — the ₹10,000 / 80%-Stock / 20%-Mutual-Fund example above, hand-traced both directions
+  (over-allocated/sell, under-allocated/buy, both exactly ₹2,000); setting targets equal to actual
+  correctly cleared both flags to "within 10 points"; reload confirmed `allocationTargets`
+  persistence.
+- **Framing/cross-cutting**: the exact "Rule-based flags only — not investment advice." line and a
+  "no market prediction" mention confirmed present; both themes render without error (dark default
+  + light toggle); 375px mobile viewport shows zero horizontal overflow
+  (`document.documentElement.scrollWidth === clientWidth`) and every text node/input inside the new
+  card measured ≥13px via real `getComputedStyle` (not eyeballed) in both desktop (13-14px, matching
+  this module's existing table-input convention — see note below) and mobile (14-16px) — 0
+  console/page errors across all 5 scenarios.
+- **Regression**: clicked through all 4 tabs, added a holding via the guided form, exported/
+  inspected the live data object, and imported a deliberately OLD-shaped JSON file (no
+  `allocationTargets`, no `stopLoss`/`targetPrice`, matching a pre-2026-12-01 export) to confirm the
+  backfill runs and the Signals card still renders cleanly against it with zero crashes — all clean,
+  0 console errors.
+
+**One deliberate styling note, not a gap:** the new "Your price alerts" table's Stop-loss/Target
+inputs reuse `table.day-table input[type="number"]`'s existing font-size (13px desktop / 14px
+mobile) — the same already-shipped size as this exact table's own Buy Price/Current Price inputs —
+rather than the more general `.field input` convention (14px desktop / 16px mobile, the latter
+specifically to dodge iOS's auto-zoom-on-focus). Chosen for consistency with its immediate sibling
+fields in a materially identical table structure rather than introducing a third sizing variant for
+just two new columns; both sizes clear this project's 13px floor. The Asset allocation card's new
+target-% inputs, by contrast, use `.field input` (wrapped in a real `.field` div) and so already get
+16px on mobile, matching every other `.field`-wrapped input on this page.
+
+**Not done, deliberately, per the task's own scoping:** no technical indicators (moving averages,
+RSI, etc.), no fundamental "should you buy this" opinion, and no new live-price-feed dependency
+beyond `currentPrice` as it already exists on this page (manual entry or the existing best-effort
+Yahoo/Stooq/Twelve Data refresh) — all three were explicitly out of scope going in, not discovered
+gaps.
+
+Files touched: `/home/user/Financial-OS/portfolio/index.html` only (new holding fields `stopLoss`/
+`targetPrice`, new `data.allocationTargets`/`data.signalSettings`, and the
+`computeConcentrationSignals`/`computeTaxTimingSignals`/`computePriceAlertSignals`/
+`computeAllocationDriftSignals`/`render*SignalSection`/`renderSignalSettingsPanel`/
+`renderPortfolioSignalsCard` functions, plus the target-% input block added to the existing
+`renderAllocationCard`). No other module's files were touched.
+
+### Fix (2026-12-01, reviewer-found) — rapid edits in the price-alert table could silently drop a value
+`financial-os-reviewer` found a real race: the Stop-loss/Target `onchange` handlers called the
+page's full `render()` (tears down and rebuilds `#content` via `innerHTML=''`), which could destroy
+a sibling input's DOM node mid-transition if the user clicked straight from one field into another
+without pausing — completely natural when setting both alerts on the same holding. Reproduced live
+on both the same-row and cross-row case: the second edit's value silently reverted to blank on the
+next render, no error shown. Confirmed this is a pre-existing architectural pattern shared by every
+other inline-edit cell in this file (Buy Price, Current Price, As Of) — same root cause class as
+this app's past detached-DOM/full-rerender bugs, not something this feature introduced on its own,
+but newly reproducible here since setting two alerts on one row in quick succession is exactly how
+this specific table gets used.
+
+Fixed by recognizing the table's `<input>` elements never actually need to be rebuilt on edit —
+only the small flags summary above the table (whether any alert is currently crossed) depends on
+`stopLoss`/`targetPrice`. Extracted that summary's markup into `priceAlertFlagsHTML()`, gave it a
+stable `#pa_flags` container, and changed both `onchange` handlers to call a new
+`refreshPriceAlertFlags()` (replaces only `#pa_flags`'s innerHTML) instead of the full-page
+`render()`. The `<input>` nodes are never destroyed by typing into them, which removes the race
+entirely regardless of typing speed — not a timing workaround (debounce/delay), a structural fix.
+
+Verified live: reviewer's exact repro (stop-loss then immediately target, same holding, no
+deliberate wait) now persists both values correctly (`{stopLoss:90, targetPrice:200}`); a
+cross-row rapid-edit case also persists correctly; the flags summary still updates immediately and
+correctly when a value crosses (`"ALPHA is at ₹150 — crossed your stop-loss of ₹160..."`); confirmed
+the input DOM node's identity is stable across an edit (not recreated); full regression (tab
+switching, Signals card still renders) — 0 console errors throughout.
+
+**Not fixed, flagged by review as a future dedicated pass**: the same full-DOM-rebuild-on-every-edit
+pattern likely underlies every OTHER inline-edit cell in this file (Buy Price, Current Price, As
+Of) — this fix only addresses the new price-alert table, which was the one actually reproduced and
+in scope. A systemic fix (e.g. a shared focus-preserving render helper, the same pattern
+`goals/index.html` already uses) is worth a dedicated future session covering the whole file, not
+a narrow patch repeated per-field.
+
+Files touched: `/home/user/Financial-OS/portfolio/index.html`.

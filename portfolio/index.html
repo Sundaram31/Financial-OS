@@ -207,8 +207,20 @@ function defaultData(){
       {id:'angel_one',   name:'Angel One',    country:'IN', currency:'INR'},
       {id:'vested_us',   name:'Vested (US)',  country:'US', currency:'USD'},
     ],
-    holdings: [], // {id, symbol, broker(account id), assetType, qty, buyPrice, buyDate, currentPrice, asOf}
+    // {id, symbol, broker(account id), assetType, qty, buyPrice, buyDate, currentPrice, asOf,
+    // stopLoss(|undefined), targetPrice(|undefined)} -- the last two are new (2026-12-01), optional
+    // per-holding price alerts for Portfolio Signals' "your own rule reported back to you" flag
+    // (see "Your price alerts" in renderPriceAlertSignalSection below). Default unset -- never
+    // auto-computed or suggested, 100% the user's own number, set via that section's editor table.
+    holdings: [],
     fx: { usdInr: '', asOf: '' }, // manual USD->INR rate, entered by user -- no live feed (see Known gaps)
+    // Optional target allocation % per asset type (new 2026-12-01), keyed by the exact assetType
+    // string already used in data.holdings/computePortfolio().byAssetType -- e.g. {Stock:60,
+    // 'Mutual Fund':20}. Set via the input row added to the Asset allocation card
+    // (renderAllocationCard) below; feeds the Allocation drift "rebalance" flag
+    // (computeAllocationDriftSignals). Absent/blank for a type means "don't flag this type" --
+    // never a fabricated target.
+    allocationTargets: {},
     // Realized/sold-position records (added 2026-08-10, roadmap item 4's stated prerequisite).
     // {id, symbol, broker(account id), assetType, isin, qty, buyPrice(|null -- unknown cost basis,
     // e.g. a CAS-imported holding that was sold before its Buy Price was ever filled in), buyDate(|''),
@@ -231,6 +243,7 @@ if(!Array.isArray(data.accounts) || data.accounts.length===0) data.accounts = de
 if(!Array.isArray(data.holdings)) data.holdings = [];
 if(!data.fx) data.fx = { usdInr:'', asOf:'' };
 if(!Array.isArray(data.soldLots)) data.soldLots = [];
+if(!data.allocationTargets || typeof data.allocationTargets !== 'object') data.allocationTargets = {};
 function saveData(){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }catch(e){} }
 function newId(prefix){ return prefix + '_' + Date.now() + '_' + Math.floor(Math.random()*1000); }
 
@@ -314,6 +327,7 @@ let holdingsSort = { key: null, dir: 1 }; // click-to-sort state for the holding
 // recorded many sales over time.
 let soldLotsShowAll = false;
 const SOLD_LOTS_COLLAPSE_THRESHOLD = 10;
+let signalSettingsOpen = false; // persists the Portfolio Signals "Signal thresholds" collapsible across render() rebuilds
 
 // Guided "Add a holding" form's transient state -- last-used broker/asset type are remembered
 // (not persisted to storage) so adding several holdings in a row doesn't require re-picking the
@@ -2914,6 +2928,36 @@ function renderAllocationCard(container){
   }).join('');
   const legendHtml = segs.map(([k,v],i)=>`<div class="item"><span class="dot" style="background:${catColors[i%catColors.length]};"></span>${k}: ${formatMoney(v,'INR')} (${(v/total*100).toFixed(1)}%)</div>`).join('');
   card.innerHTML += `<div class="breakdown-bar">${barHtml}</div><div class="legend">${legendHtml}</div>`;
+
+  // Optional target allocation % per asset type (new 2026-12-01) -- keyed off the exact assetType
+  // strings actually present in this data (segs), not a hardcoded Stock/ETF/Mutual Fund/Other list,
+  // since bulk-paste/CSV import defaults to 'Equity' (see the bulk-add handler further down) rather
+  // than 'Stock' -- a fixed list would silently fail to match that real-world case. Feeds the
+  // Allocation drift "rebalance" flag in Portfolio signals below; leaving a type blank here means
+  // "don't flag this type", never a fabricated target. Known minor gap: if a type's value later
+  // drops to exactly 0, its input row disappears from view (segs excludes zero-value types) even
+  // though a previously-set target for it is still stored and will still be flagged by the drift
+  // signal -- flagged in PROGRESS.md rather than silently left for someone to rediscover.
+  const targets = data.allocationTargets || {};
+  const targetWrap = document.createElement('div');
+  targetWrap.style.cssText = 'margin-top:14px;';
+  targetWrap.innerHTML = `
+    <p class="helptext" style="margin-bottom:6px;">Optional: set your own target % per asset type below to see a rebalance flag in Portfolio signals further down if actual allocation drifts too far from it. Leave any type blank to skip it.</p>
+    <div class="field-row">${segs.map(([k])=>`
+      <div class="field" style="max-width:150px;"><label>${k} target %</label><input type="number" step="0.1" min="0" max="100" data-target="${k}" value="${targets[k]!==undefined && targets[k]!==null ? targets[k] : ''}" placeholder="e.g. 60"></div>
+    `).join('')}</div>
+  `;
+  card.appendChild(targetWrap);
+  targetWrap.querySelectorAll('[data-target]').forEach(inp=>{
+    inp.onchange = (e)=>{
+      const type = e.target.dataset.target;
+      const v = e.target.value;
+      if(!data.allocationTargets) data.allocationTargets = {};
+      if(v===''){ delete data.allocationTargets[type]; }
+      else if(!isNaN(+v) && +v>=0){ data.allocationTargets[type] = +v; }
+      saveData(); render();
+    };
+  });
 }
 
 function renderBrokerBreakdown(container){
@@ -2951,6 +2995,300 @@ function renderBrokerBreakdown(container){
   table.appendChild(tbody);
   wrap.appendChild(table);
   card.appendChild(wrap);
+}
+
+// ---------- Portfolio Signals (added 2026-12-01) ----------
+// Four independent, deterministic, rule-based flags computed entirely from data already in this
+// module (plus, for signals 3/4, numbers the user explicitly types in themselves -- never
+// auto-computed or suggested). Deliberately NOT built: a technical-indicator engine, a fundamental
+// "should I buy this" opinion, or anything requiring a live price feed beyond what this module
+// already has (currentPrice, already optional/best-effort elsewhere on this page) -- those were
+// explicitly scoped out. Every flag states exactly what data + rule produced it (see each
+// function's own comment) and never fires when a required input is missing/unset -- an honest
+// skip, never a default/guess. The one-line framing banner rendered at the top of
+// renderPortfolioSignalsCard states this plainly to the user, not just here in code.
+const SIGNAL_DEFAULTS = { concentrationPct: 20, taxWindowDays: 30, allocationDriftPct: 10 };
+function getSignalSettings(){
+  // Merges saved overrides onto the defaults rather than requiring data.signalSettings to exist
+  // (no backfill needed elsewhere) -- a partially-saved object (e.g. from an older export) still
+  // gets sensible defaults for any key it's missing.
+  return Object.assign({}, SIGNAL_DEFAULTS, data.signalSettings || {});
+}
+// Shared "is this genuinely a real number, not blank/null/NaN" check for the new optional fields
+// below (stopLoss, targetPrice, an allocation target) -- same semantics as the hasBuyPrice-style
+// checks already used elsewhere on this page, pulled into one small reusable helper for this new
+// section rather than repeating the inline check a fourth/fifth time.
+function hasNumericValue(v){ return v!=='' && v!==null && v!==undefined && !isNaN(+v); }
+
+// ---- 1. Concentration -- "reduce" flag, per individual holding ----
+// Reuses computeConcentration()'s own priced/totalINR denominator verbatim -- the exact same
+// INR-convertible subset (and the exact same honest USD-unconverted exclusion) already used by
+// the Dashboard's "Diversification check" card above. Deliberately a DIFFERENT shape than that
+// card's own top-2-combined check: this flags any SINGLE holding over a user-editable % of the
+// total (default 20%, see getSignalSettings), not the top two together.
+function computeConcentrationSignals(){
+  const c = computeConcentration();
+  const pct = getSignalSettings().concentrationPct;
+  if(c.totalINR<=0) return { flags: [], unconvertedCount: c.unconvertedCount, pct };
+  const flags = c.priced
+    .map(x=>({ h:x.h, pctOfTotal: x.valueINR / c.totalINR * 100 }))
+    .filter(x=>x.pctOfTotal > pct)
+    .sort((a,b)=>b.pctOfTotal-a.pctOfTotal);
+  return { flags, unconvertedCount: c.unconvertedCount, pct };
+}
+
+// ---- 2. Tax timing -- "wait" flag: a holding showing a gain, approaching the ST->LT crossing ----
+// Reuses holdingPeriodDays()/LTCG_HOLDING_DAYS verbatim (the same >365-days-not->=365 Sec 2(42A)
+// boundary already ported from ITRGenie elsewhere in this file, see the comment above
+// holdingPeriodDays()) -- never re-derives the boundary. This is a TIMING FACT, not advice: it only
+// states when a crossing happens and cites the real rate difference already used by this page's
+// own what-if simulator (Sec 111A flat 20% STCG vs. Sec 112A 12.5% LTCG) -- it never tells the user
+// to sell or hold.
+function computeTaxTimingSignals(){
+  const windowDays = getSignalSettings().taxWindowDays;
+  const todayISO = new Date().toISOString().slice(0,10);
+  const flags = [];
+  data.holdings.forEach(h=>{
+    if(!h.buyDate) return; // honest-skip -- no buy date, no holding-period math is possible
+    const m = computeHoldingMetrics(h);
+    if(!m.hasBuyPrice || m.gainAbs===null || m.gainAbs<=0) return; // only a holding CURRENTLY showing a gain
+    const daysHeld = holdingPeriodDays(h.buyDate, todayISO);
+    if(daysHeld > LTCG_HOLDING_DAYS) return; // already long-term -- nothing left to "wait" for
+    const daysUntilLT = (LTCG_HOLDING_DAYS + 1) - daysHeld; // day 366 is the first day classified LongTerm
+    if(daysUntilLT > windowDays) return;
+    const crossDateISO = new Date(new Date(h.buyDate).getTime() + (LTCG_HOLDING_DAYS+1)*86400000).toISOString().slice(0,10);
+    flags.push({ h, m, daysHeld, daysUntilLT, crossDateISO });
+  });
+  flags.sort((a,b)=>a.daysUntilLT-b.daysUntilLT);
+  return { flags, windowDays };
+}
+
+// ---- 3. User-set price alerts -- reports the user's OWN rule back to them, never generates one ----
+// stopLoss/targetPrice are new optional per-holding fields (see the data.holdings comment up top),
+// default unset -- the editor table in renderPriceAlertSignalSection below is the only place that
+// writes them. Honest-skip when currentPrice isn't real (m.isStale -- see computeHoldingMetrics,
+// which otherwise falls back currentPrice to buyPrice for display purposes elsewhere; comparing a
+// fabricated fallback price against a user's real alert level would be dishonest here).
+function computePriceAlertSignals(){
+  const flags = [];
+  data.holdings.forEach(h=>{
+    const m = computeHoldingMetrics(h);
+    if(m.isStale) return; // no real current price to compare against
+    const hasStop = hasNumericValue(h.stopLoss);
+    const hasTarget = hasNumericValue(h.targetPrice);
+    if(hasStop && m.currentPrice <= +h.stopLoss) flags.push({ h, m, kind:'stoploss', level:+h.stopLoss });
+    if(hasTarget && m.currentPrice >= +h.targetPrice) flags.push({ h, m, kind:'target', level:+h.targetPrice });
+  });
+  return { flags };
+}
+
+// ---- 4. Allocation drift -- "rebalance" flag ----
+// Pure arithmetic off the user's OWN stated per-asset-type targets (data.allocationTargets, set on
+// the Asset allocation card above) -- never an invented target. Uses computePortfolio()'s own
+// byAssetType/totalValueINR (full current value, unconditional on buyPrice -- allocation is about
+// current value, not cost basis, same denominator the Asset allocation card itself already shows).
+// "Roughly what buying/selling would correct it" assumes today's total portfolio value stays fixed
+// -- a deliberately simple, stated assumption, not a rebalancing optimizer.
+function computeAllocationDriftSignals(){
+  const p = computePortfolio();
+  const targets = data.allocationTargets || {};
+  const driftPct = getSignalSettings().allocationDriftPct;
+  const totalINR = p.totalValueINR;
+  const flags = [];
+  if(totalINR<=0) return { flags, totalINR };
+  const types = new Set([...Object.keys(p.byAssetType), ...Object.keys(targets)]);
+  types.forEach(t=>{
+    const targetPct = targets[t];
+    if(!hasNumericValue(targetPct)) return; // honest-skip -- no target set for this type
+    const actualINR = p.byAssetType[t] || 0;
+    const actualPct = actualINR/totalINR*100;
+    const diffPct = actualPct - (+targetPct);
+    if(Math.abs(diffPct) <= driftPct) return;
+    const targetINR = (+targetPct)/100*totalINR;
+    const deltaINR = targetINR - actualINR; // positive -> buy more of this type; negative -> sell/trim
+    flags.push({ assetType:t, actualPct, targetPct:+targetPct, diffPct, actualINR, targetINR, deltaINR });
+  });
+  flags.sort((a,b)=>Math.abs(b.diffPct)-Math.abs(a.diffPct));
+  return { flags, totalINR };
+}
+
+function renderConcentrationSignalSection(container){
+  const sig = computeConcentrationSignals();
+  const wrap = document.createElement('div');
+  wrap.className = 'import-group';
+  wrap.innerHTML = `<h4>Concentration — consider reducing</h4>
+    <p class="helptext" style="margin-bottom:8px;">Flags any single holding over <strong>${sig.pct}%</strong> of your INR-convertible portfolio value (editable in Signal thresholds below) — the same total the Diversification check card above uses.</p>`;
+  if(sig.flags.length===0){
+    wrap.innerHTML += `<div class="helptext" style="color:var(--green);">No holding is currently over ${sig.pct}% of your tracked portfolio.</div>`;
+  } else {
+    wrap.innerHTML += sig.flags.map(f=>`<div class="notice warn" style="margin-bottom:6px;"><strong>${f.h.symbol}</strong> is <strong>${f.pctOfTotal.toFixed(1)}%</strong> of your tracked portfolio value (over the ${sig.pct}% line) — consider reducing; this is a concentration flag based on your current weights, not a prediction of what it will do next.</div>`).join('');
+  }
+  if(sig.unconvertedCount>0){
+    wrap.innerHTML += `<div class="helptext" style="margin-top:4px;">${sig.unconvertedCount} USD holding(s) excluded from this check — set the USD → INR rate (Accounts &amp; Settings tab) to include them.</div>`;
+  }
+  container.appendChild(wrap);
+}
+
+function renderTaxTimingSignalSection(container){
+  const sig = computeTaxTimingSignals();
+  const wrap = document.createElement('div');
+  wrap.className = 'import-group';
+  wrap.innerHTML = `<h4>Tax timing — approaching long-term</h4>
+    <p class="helptext" style="margin-bottom:8px;">Holdings currently showing a gain that cross the Sec 2(42A) 365-day long-term threshold within the next <strong>${sig.windowDays} days</strong> (editable below). A timing fact, not advice to sell or hold: Sec 111A taxes a short-term equity gain at a flat 20%; Sec 112A taxes the same gain, once long-term, at 12.5% (with a pooled ₹1,25,000/FY exemption) — see the real calculator on the Gains &amp; What-If tab.</p>`;
+  if(sig.flags.length===0){
+    wrap.innerHTML += `<div class="helptext">No holding currently showing a gain is within ${sig.windowDays} days of crossing into long-term.</div>`;
+  } else {
+    wrap.innerHTML += sig.flags.map(f=>{
+      const dateStr = new Date(f.crossDateISO+'T00:00:00').toLocaleDateString('en-IN', {day:'numeric', month:'short', year:'numeric'});
+      return `<div class="notice" style="margin-bottom:6px;"><strong>${f.h.symbol}</strong> — held ${f.daysHeld} days, crosses into long-term (Sec 112A) on <strong>${dateStr}</strong> (${f.daysUntilLT} day${f.daysUntilLT===1?'':'s'} away). Selling before ${dateStr} is still short-term (Sec 111A, flat 20% on the gain); selling on or after ${dateStr} gets long-term treatment (Sec 112A, 12.5%, pooled ₹1,25,000/FY exemption) instead.</div>`;
+    }).join('');
+  }
+  container.appendChild(wrap);
+}
+
+function priceAlertFlagsHTML(sig){
+  if(sig.flags.length===0) return `<div class="helptext">No price alert is currently crossed.</div>`;
+  return sig.flags.map(f=>{
+    if(f.kind==='stoploss'){
+      return `<div class="notice warn" style="margin-bottom:6px;"><strong>${f.h.symbol}</strong> is at ${formatMoney(f.m.currentPrice, f.m.currency)} — crossed your stop-loss of ${formatMoney(f.level, f.m.currency)}. You said exit below this.</div>`;
+    }
+    return `<div class="notice" style="margin-bottom:6px;"><strong>${f.h.symbol}</strong> is at ${formatMoney(f.m.currentPrice, f.m.currency)} — crossed your target of ${formatMoney(f.level, f.m.currency)}. You said consider taking profit above this.</div>`;
+  }).join('');
+}
+function renderPriceAlertSignalSection(container){
+  const sig = computePriceAlertSignals();
+  const wrap = document.createElement('div');
+  wrap.className = 'import-group';
+  wrap.innerHTML = `<h4>Your price alerts</h4>
+    <p class="helptext" style="margin-bottom:8px;">Reports YOUR OWN stop-loss/target numbers back to you when the current price crosses them — set them below, 100% your own figures; never auto-computed or suggested by this app.</p>
+    <div id="pa_flags">${priceAlertFlagsHTML(sig)}</div>`;
+  if(data.holdings.length===0){
+    wrap.innerHTML += `<div class="helptext" style="margin-top:8px;">Add a holding in the Holdings tab to set alerts.</div>`;
+  } else {
+    wrap.innerHTML += `<div class="table-scroll" style="margin-top:10px;"><table class="day-table" id="pa_table"><thead><tr><th>Symbol</th><th>Current price</th><th>Stop-loss</th><th>Target</th></tr></thead><tbody>${data.holdings.map(h=>{
+      const m = computeHoldingMetrics(h);
+      return `<tr>
+        <td data-label="Symbol"><strong>${h.symbol}</strong> <span class="cell-muted">${accountOf(h.broker).name}</span></td>
+        <td data-label="Current price" class="cell-muted">${m.isStale ? 'no price yet' : formatMoney(m.currentPrice, m.currency)}</td>
+        <td data-label="Stop-loss"><input type="number" step="0.01" min="0" data-sl="${h.id}" value="${hasNumericValue(h.stopLoss) ? h.stopLoss : ''}" placeholder="unset"></td>
+        <td data-label="Target"><input type="number" step="0.01" min="0" data-tp="${h.id}" value="${hasNumericValue(h.targetPrice) ? h.targetPrice : ''}" placeholder="unset"></td>
+      </tr>`;
+    }).join('')}</tbody></table></div>`;
+  }
+  container.appendChild(wrap);
+  // Deliberately does NOT call the page's full render() on every edit. The full-page render()
+  // tears down and rebuilds this whole table's DOM (content.innerHTML=''); editing one field and
+  // immediately clicking a sibling field (completely natural when setting both stop-loss AND
+  // target on the same row) raced the rebuild against the browser's own focus transition and could
+  // silently drop the second edit (reviewer-found, 2026-12-01). Fix: only the small flags summary
+  // above the table depends on these values, so only it gets refreshed -- the <input> elements
+  // themselves are never destroyed by typing into them, which removes the race entirely regardless
+  // of typing speed.
+  function refreshPriceAlertFlags(){
+    const el = document.getElementById('pa_flags');
+    if(el) el.innerHTML = priceAlertFlagsHTML(computePriceAlertSignals());
+  }
+  wrap.querySelectorAll('[data-sl]').forEach(inp=>{
+    inp.onchange = (e)=>{
+      const h = data.holdings.find(x=>x.id===e.target.dataset.sl);
+      if(!h) return;
+      const v = e.target.value;
+      if(v!=='' && (isNaN(+v) || +v<0)){ e.target.value = hasNumericValue(h.stopLoss) ? h.stopLoss : ''; return; }
+      h.stopLoss = v===''? '' : +v;
+      saveData(); refreshPriceAlertFlags();
+    };
+  });
+  wrap.querySelectorAll('[data-tp]').forEach(inp=>{
+    inp.onchange = (e)=>{
+      const h = data.holdings.find(x=>x.id===e.target.dataset.tp);
+      if(!h) return;
+      const v = e.target.value;
+      if(v!=='' && (isNaN(+v) || +v<0)){ e.target.value = hasNumericValue(h.targetPrice) ? h.targetPrice : ''; return; }
+      h.targetPrice = v===''? '' : +v;
+      saveData(); refreshPriceAlertFlags();
+    };
+  });
+}
+
+function renderAllocationDriftSignalSection(container){
+  const sig = computeAllocationDriftSignals();
+  const settings = getSignalSettings();
+  const wrap = document.createElement('div');
+  wrap.className = 'import-group';
+  wrap.innerHTML = `<h4>Allocation drift — rebalance</h4>
+    <p class="helptext" style="margin-bottom:8px;">Compares actual allocation to the target % you set on the Asset allocation card above, flagging any asset type that drifts more than <strong>${settings.allocationDriftPct} points</strong> (editable below) from your own target.</p>`;
+  const targets = data.allocationTargets || {};
+  if(Object.keys(targets).length===0){
+    wrap.innerHTML += `<div class="helptext">No target % set yet — add one per asset type on the Asset allocation card above to see a drift flag here.</div>`;
+  } else if(sig.flags.length===0){
+    wrap.innerHTML += `<div class="helptext" style="color:var(--green);">Every asset type with a target set is within ${settings.allocationDriftPct} points of it.</div>`;
+  } else {
+    wrap.innerHTML += sig.flags.map(f=>{
+      const direction = f.diffPct>0 ? 'over' : 'under';
+      const action = f.deltaINR<0 ? `sell about ${formatMoney(Math.abs(f.deltaINR),'INR')} of` : `buy about ${formatMoney(Math.abs(f.deltaINR),'INR')} more`;
+      return `<div class="notice" style="margin-bottom:6px;"><strong>${f.assetType}</strong> is <strong>${f.actualPct.toFixed(1)}%</strong> of your tracked portfolio vs. your target of <strong>${f.targetPct}%</strong> — ${direction}-allocated by ${Math.abs(f.diffPct).toFixed(1)} points. At today's total portfolio value, that's roughly: ${action} ${f.assetType} to land back on target.</div>`;
+    }).join('');
+  }
+  container.appendChild(wrap);
+}
+
+function renderSignalSettingsPanel(container){
+  const el = document.createElement('details');
+  el.className = 'collapsible';
+  el.style.marginTop = '14px';
+  if(signalSettingsOpen) el.open = true;
+  el.ontoggle = ()=>{ signalSettingsOpen = el.open; };
+  const s = getSignalSettings();
+  el.innerHTML = `
+    <summary>Signal thresholds <span class="summary-hint">— edit the rules used above</span></summary>
+    <div class="details-body">
+      <div class="field-row">
+        <div class="field"><label>Concentration flag above (%)</label><input id="sig_conc" type="number" step="1" min="1" max="100" value="${s.concentrationPct}"></div>
+        <div class="field"><label>Tax-timing window (days)</label><input id="sig_tax" type="number" step="1" min="1" max="365" value="${s.taxWindowDays}"></div>
+        <div class="field"><label>Allocation drift threshold (points)</label><input id="sig_alloc" type="number" step="1" min="1" max="100" value="${s.allocationDriftPct}"></div>
+        <div class="field" style="display:flex; align-items:flex-end;"><button class="btn small" id="sig_save_btn" style="width:100%;">Save thresholds</button></div>
+      </div>
+      <div id="sig_fb" class="helptext" style="margin-top:4px;"></div>
+    </div>
+  `;
+  container.appendChild(el);
+  el.querySelector('#sig_save_btn').onclick = ()=>{
+    const conc = +el.querySelector('#sig_conc').value;
+    const tax = +el.querySelector('#sig_tax').value;
+    const alloc = +el.querySelector('#sig_alloc').value;
+    const fb = el.querySelector('#sig_fb');
+    if(isNaN(conc)||conc<=0||isNaN(tax)||tax<=0||isNaN(alloc)||alloc<=0){
+      fb.textContent = 'All three thresholds must be numbers greater than 0.';
+      fb.style.color = 'var(--rust)';
+      return;
+    }
+    data.signalSettings = { concentrationPct: conc, taxWindowDays: tax, allocationDriftPct: alloc };
+    saveData();
+    signalSettingsOpen = true;
+    render();
+  };
+}
+
+function renderPortfolioSignalsCard(container){
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.id = 'portfolio-signals';
+  card.innerHTML = `
+    <div class="notice">
+      <strong>Rule-based flags only — not investment advice.</strong> Everything below is plain
+      arithmetic on data already in this app (your holdings, your own buy dates, and — if you set
+      any — your own stop-loss/target/allocation-target numbers). There is no market prediction, no
+      technical-indicator reading, and no fundamental "should you buy this" opinion anywhere in
+      this section. A flag never fires when a required number is missing or unset — it's honestly
+      skipped, never guessed or defaulted.
+    </div>
+  `;
+  container.appendChild(card);
+  renderConcentrationSignalSection(card);
+  renderTaxTimingSignalSection(card);
+  renderPriceAlertSignalSection(card);
+  renderAllocationDriftSignalSection(card);
+  renderSignalSettingsPanel(card);
 }
 
 // ---------- Live prices settings (collapsible, dismissible by default) ----------
@@ -3161,6 +3499,12 @@ function render(){
   dashPane.appendChild(allocHeader);
   renderAllocationCard(dashPane);
   renderConcentrationCard(dashPane);
+  const signalsHeader = document.createElement('div');
+  signalsHeader.className = 'panel-header';
+  signalsHeader.style.marginTop = '28px';
+  signalsHeader.innerHTML = `<h2 style="font-size:18px;">Portfolio signals</h2>`;
+  dashPane.appendChild(signalsHeader);
+  renderPortfolioSignalsCard(dashPane);
   renderBrokerBreakdown(dashPane);
   content.appendChild(dashPane);
 
@@ -3250,6 +3594,7 @@ document.getElementById('importFile').onchange = (e)=>{
       if(!Array.isArray(parsed.holdings)) parsed.holdings = [];
       if(!parsed.fx) parsed.fx = { usdInr:'', asOf:'' };
       if(!Array.isArray(parsed.soldLots)) parsed.soldLots = [];
+      if(!parsed.allocationTargets || typeof parsed.allocationTargets !== 'object') parsed.allocationTargets = {};
       data = parsed;
       saveData(); render();
     }
