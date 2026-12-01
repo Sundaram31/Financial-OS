@@ -489,20 +489,32 @@ net worth."
 - Debt-free date is only as accurate as Loans' own amortization formula,
   which (per `loans/index.html`'s own comment) doesn't re-amortize after
   prepayments — an approximation, not a schedule.
-- The FI projection assumes a roughly steady monthly investment and return
+- ~~The FI projection assumes a roughly steady monthly investment and return
   — disclosed in-UI — and doesn't model an income-shock scenario (delayed
   contracts, lump-sum gaps). That's a separate, later Life Confidence
-  pillar item ("Income-shock stress test"), not built here.
+  pillar item ("Income-shock stress test"), not built here.~~ **Built
+  2026-12-01** — see the dated entry below. The FI card itself still doesn't
+  model it (by design, scoped separately), but the new Income-shock stress
+  test card now answers this question directly.
 - ~~A generic `.tag` element (Goals card's "No target set", Debt card's loan-type tags, Insurance
   card's income-adequacy tag) renders at 12px on mobile — below this app's 13px floor.~~ **Fixed
   2026-08-11** in the app-wide font-size/contrast/consistency pass (see dated entry below) — `.tag`
   is now 13px in both the desktop base rule and the mobile override.
-- `projectGoal()` in this file (used only by the Goals card) is still the
+- ~~`projectGoal()` in this file (used only by the Goals card) is still the
   pre-2026-08-10 stale ordinary-annuity formula — a real, known drift from
   `goals/index.html`'s own annuity-due fix, carried forward again from the
-  2026-08-10 entry above. The new FI card's math is independent of this
-  function specifically so it isn't affected, but the drift itself is
-  still unfixed and worth a dedicated future session.
+  2026-08-10 entry above.~~ **Fixed 2026-12-01** — see the dated entry below
+  for the before/after and hand-traced verification against Goals itself.
+- **New, found during the 2026-12-01 fix above, not fixed (flagged for a future session)**:
+  `projectGoal()` in this file computes `target` as the raw `+goal.targetAmount||0`, unlike
+  `goals/index.html`'s own `projectGoal()`, which runs it through `effectiveTarget(goal)` — a
+  goal in "calculate from today's cost" mode (`costMode==='inflate'`, using `presentCost` +
+  `inflationRate` instead of a directly-entered `targetAmount`) gets `target=0` here, understating
+  its real inflation-adjusted target and excluding it from the Goals card's on-track/behind count
+  (the `withDate` filter also gates on raw `targetAmount`). This is a SEPARATE drift from the
+  annuity-due SIP convention this task was scoped to fix — deliberately not folded into the same
+  fix, since it changes a different part of the function (the target computation, not the SIP
+  math) and wasn't the documented, scoped bug. Real and worth a dedicated future fix.
 
 ## Design invariants (same as every module)
 - Zero external dependencies, works offline once loaded.
@@ -558,5 +570,218 @@ throw on access, the unfixed file rendered 0 content; fixed, it renders fully (c
 Playwright, rail/content populated, 0 page errors). Fix: wrapped every remaining unguarded
 `localStorage.getItem`/`setItem` call in try/catch, defaulting to 'dark' theme / silent no-op save
 on failure — no behavior change for a normal browser, where this never throws.
+
+Files touched: `/home/user/Financial-OS/synthesis/index.html`.
+
+## Fix (2026-12-01) — `projectGoal()` drift fixed: Goals card now agrees with Goals itself
+Closes the known, documented drift carried forward since 2026-08-10 (see the struck-through "Known
+gaps" entry above and `MASTER_ROADMAP.md`'s 2026-08-10/08-11 status log entries): this file's own
+`projectGoal()` copy (used only by the Goals card) was still the pre-2026-08-10 ordinary-annuity
+SIP formula, while `goals/index.html`'s own `projectGoal()` switched to the annuity-due convention
+(each month's contribution compounds as if invested at the START of that month) on 2026-08-10. The
+practical effect: for any goal with a nonzero `monthlyContribution`, Synthesis's Goals card could
+show a different projected value — and, at the margin, a different On track/Behind verdict — than
+Goals itself, for the exact same goal.
+
+**Fix**: read `goals/index.html`'s actual current `projectGoal()` first (not guessed at), then
+copied its corrected annuity factor line verbatim into this file's copy —
+`annuityFactor = monthlyRate>0 ? ((growthFactor-1)/monthlyRate) * (1+monthlyRate) : monthsLeft`,
+replacing the old `fvContrib = monthlyRate>0 ? pmt * ((growthFactor-1)/monthlyRate) : pmt*monthsLeft`.
+Deliberately a minimal, targeted fix — only the SIP-convention line changed, matching the
+documented scope of the drift; `target`/`monthsLeft` computation in this file's copy is untouched
+(see the new "Known gaps" entry above flagging a separate, different drift found during this same
+read-through — `goals/index.html`'s `projectGoal()` runs `target` through `effectiveTarget()` for
+inflation-adjusted goals, this file's copy still doesn't — left unfixed as a distinct issue, not
+folded into this fix).
+
+**Hand-traced verification, both modules, same goal inputs** (`monthlyContribution: ₹15,000`,
+`assumedReturn: 8%`, `targetDate` 24 months out, `currentValue: 0`): `growthFactor =
+(1.0066667)^24 ≈ 1.1728879`. Old (buggy, ordinary-annuity) `fvContrib = 15000 ×
+((growthFactor-1)/monthlyRate) ≈ ₹3,88,998`. New (correct, annuity-due) `fvContrib = 15000 ×
+((growthFactor-1)/monthlyRate) × (1+monthlyRate) ≈ ₹3,91,591`. Confirmed live in both real
+headless-Chromium pages: Goals module's own "Projected value at target date" line reads
+**₹3,91,591**; Synthesis's `projectGoal()` called directly in-browser on the identical goal object
+returns `projectedValue: 391591.1654...` → rounds to the same **₹3,91,591**. Exact match.
+
+**Confirmed the bug was real, not just a rounding-level difference**: constructed a second case
+with `targetAmount: ₹3,90,000` — a value that sits strictly between the old buggy result
+(₹3,88,998, which would read as "Behind") and the new correct result (₹3,91,591, "On track") for
+the identical goal. Before this fix, Synthesis's Goals card would have shown this goal as
+**Behind** while Goals itself (already correct since 2026-08-10) showed **On track** — exactly the
+"confidently wrong, disagreeing-with-the-source-module" failure mode this fix exists to close.
+After the fix, both modules render the **On track** tag for this goal, confirmed live in real
+headless-Chromium (Playwright) against both `goals/index.html` and `synthesis/index.html`, 0
+console errors in either.
+
+**Confirmed unaffected, as expected**: the Financial independence card's `monthsToReachTarget()` is
+a fully independent function that never calls `projectGoal()` (deliberately, per the 2026-08-11
+entry above) — re-ran the documented FI hand-traced example
+(`current ₹20,00,000, pmt ₹50,000/mo, 8.5%, target ₹1,80,00,000`) directly in-browser after this fix
+and got the byte-identical `143.65591010201672` months as before, confirming zero impact. The
+Emergency-fund coverage line on the Goals card (`Emergency fund: 4.2 of 9 months covered`, built
+2026-08-10) is also unaffected — it only uses `proj.currentValue` (sum of tagged investments),
+which this fix never touched — re-verified live with the same seeded data as before.
+
+Files touched: `/home/user/Financial-OS/synthesis/index.html`.
+
+## Built (2026-12-01, same day) — Income-shock stress test (Life Confidence pillar item 3)
+The last of `MASTER_ROADMAP.md`'s three built-so-far Life Confidence items: "for contract-based
+income (seafarer specifically): 'next contract delayed N months' modeled against fixed obligations
+(EMI, SIPs, premiums). Turns a vague worry into a concrete, answerable question." New card +
+overview tile, same page, between the Financial independence card and the "Net worth &
+investments" section. Own inputs live in `synthesis_data_v1.shock` (own key's own sub-object, same
+convention as `fi` — never written into another module's key).
+
+**Read every source module's actual current data shape before writing any code, per this
+project's own house rule** (explicitly re-confirmed rather than assumed, since this task flagged
+it as previously broken):
+- `loans_data_v1 = {loans:[{id,lender,type,principal,annualRate,emiAmount,payments:[...]}]}` — no
+  explicit active/closed flag. "Active" is derived the same way this file's existing Loans card
+  already derives it: `amortizationSummary(loan).outstanding>0`, reusing that function verbatim
+  rather than a second computation.
+- `goals_data_v1 = {goals:[{..., monthlyContribution, category, investments:[{label,value}]}]}` —
+  the SIP figure reuses this file's own existing top-level `goalsMonthlyTotal` constant (sum of
+  every goal's `monthlyContribution`, already read for the FI card) rather than recomputing it a
+  second time.
+- `insurance_data_v1 = {policies:[{id,type,insurer,premium,coverAmount,...}], annualIncome,...}` —
+  confirmed by reading `insurance/index.html` directly: `premium` is an **annual** figure (its own
+  form labels the field "Annual premium (₹)"), not monthly. There is no monthly-premium field
+  anywhere in Insurance Tracker's data model — the monthly obligation used here is each policy's
+  annual premium summed, then ÷12, stated explicitly in-UI as an averaging assumption (a real
+  annual lump payment hits harder in its actual due month than this average suggests).
+
+**Inputs, all visible/editable, none silently assumed** (stored in `synthesis_data_v1.shock =
+{gapMonths, bufferSource, manualBuffer}`):
+- **Gap length** — no default assumed, per the task's own framing ("turns a vague worry into a
+  concrete, answerable question" only works if the question's own premise isn't assumed for the
+  user). 1/3/6-month preset buttons (matching the task's suggested set) plus a free-entry number
+  field, same preset-button-plus-editable-field pattern as the FI card's return-rate presets.
+- **Buffer source** — an explicit `<select>` with exactly two options: "Emergency fund goal's
+  tagged investments" (disabled if no such goal exists, live figure shown inline) or "Manual
+  entry" — mirroring the Financial independence card's assets-source `<select>` pattern as
+  instructed. `effectiveBufferSource()` falls back safely to manual if a previously-picked
+  `efgoal` source loses its data, same pattern as `effectiveAssetsSource()`.
+
+**Design decision — Net Worth and Portfolio deliberately NOT offered as buffer sources, even as
+an opt-in**: the task left this as optional ("if you want to offer that as an additional, explicit
+opt-in source..."). Decided against it: Net Worth's Investments category and Portfolio's tracked
+value can both legitimately include retirement-locked money (EPF/PPF) or holdings already counted
+elsewhere (the same double-counting risk already identified and designed around for the Financial
+independence and Concentration check cards above) — offering either as "available during an
+income gap" would risk exactly the "silently counting locked money as available cash" failure mode
+`goals/PROGRESS.md`'s 2026-08-10 Emergency Fund Adequacy entry was built specifically to avoid. The
+Emergency Fund goal is the one figure in this app actually curated for "money genuinely available
+in an emergency" (it carries its own in-UI warning against tagging retirement-locked funds there);
+Net Worth and Portfolio are not similarly curated. Manual entry already covers "I want to use a
+different figure" without reintroducing that risk.
+
+**Buffer figure — reused, not duplicated**: if one or more "Emergency fund"-category goals exist,
+their tagged-investments totals (`(goal.investments||[]).reduce(...)`, the exact same formula
+`goals/index.html`'s own Emergency Fund Adequacy calculator and this file's existing Goals-card
+`efCoverageLine()` both already use) are summed as the buffer. A single matching goal is labeled by
+name; more than one (an edge case, but not assumed away) is labeled "combined... across N
+Emergency fund goals" rather than silently picking just the first one, so no tagged EF money goes
+missing from the figure.
+
+**Fixed obligations breakdown — every line states what's included or excluded, never a silent
+zero**: separate item-rows for EMI (active loans only), planned SIPs (sum of goals'
+`monthlyContribution`), and insurance premiums (annual premiums ÷12), each showing either its live
+figure and source, or one of three distinct honest-skip messages depending on why it's excluded —
+no loans tracked at all, no goals with a contribution set, no insurance data at all, or (a
+distinct case) policies tracked but with no premium figures actually entered. A running "Total
+fixed obligations / month" row sums only what's actually known.
+
+**Output**: a calm result-box headline — "N.N of M months covered" — colored and labeled via
+`efTier()`, copied verbatim from `goals/index.html`'s own Emergency Fund Adequacy tiering (<3
+months = Low/rust, <scenario length = Building/gold, ≥scenario length = Adequate/green), reused
+rather than inventing a second tiering scheme since it's the exact same "months of X covered by a
+buffer" question shape. The detail line also states the chosen gap scenario's total obligation and
+whether the buffer covers it with money to spare or falls short by a stated ₹ amount. Two honest
+empty-states, shown instead of a fabricated number: no fixed-obligation data entered anywhere yet,
+or fixed obligations exist but no gap length has been picked yet. A `notice.warn` discloses what
+isn't modeled: SIPs/premiums/EMIs assumed to continue in full during the gap (a real gap might
+mean pausing SIPs), zero income assumed (no severance/leave-pay modeled), and the premium-averaging
+caveat above.
+
+**Hand-traced verification example**: EMI ₹28,000/mo (one active loan; a second, already-paid-off
+loan in the same data correctly excluded since its `amortizationSummary().outstanding` is 0),
+planned SIPs ₹12,000/mo (one goal with a contribution; a second, Emergency-fund-category goal
+correctly excluded since it has none), insurance premiums ₹15,000+₹9,000 = ₹24,000/year ÷12 =
+₹2,000/mo (two policies) → **Total fixed obligations = ₹42,000/mo**. Emergency fund goal tagged
+₹2,10,000. Gap scenario: 3 months. By hand: `monthsCovered = 210000/42000 = 5.0`; `efTier(5.0, 3)`
+→ Adequate (≥3-month scenario); `gapTotal = 42000×3 = 126000`; `shortfall = 126000-210000 =
+-84000` → "covers it in full, with ₹84,000 left over." The app matched this exactly in a real
+headless-Chromium run: "5.0 of 3 months covered," Adequate coverage (green), "₹84,000 left over."
+
+**Tested with real headless-Chromium (Playwright)**, driving the actual `synthesis/index.html` file
+directly via `file://` (seeding `localStorage` per-page, then reloading — same effect as a static
+server for this purpose, confirmed `location.origin` stays `file://` and `localStorage` persists
+across a reload of the same page):
+- The hand-traced example above, matched exactly, including the EF-buffer dropdown's live figure
+  and the per-line breakdown's included/excluded wording.
+- A shortfall scenario (EMI ₹15,000 + SIP ₹10,000 + premium blank-but-tracked = ₹25,000/mo, manual
+  buffer ₹20,000, 6-month gap, no Emergency fund goal at all): "0.8 of 6 months covered," Low
+  coverage (red), shortfall "falls short by ₹1,30,000" — matches `20000/25000=0.8`,
+  `25000×6-20000=130000` by hand. The manual-entry buffer field correctly becomes the only option
+  (Emergency fund option `disabled`) when no such goal exists, with its own honest "no Emergency
+  fund goal found" note.
+- A policies-tracked-but-no-premium-entered case rendered "Policies tracked, but no premium
+  figures entered... excluded from the total below (not assumed zero)" — distinct from the
+  no-insurance-data-at-all case's "No insurance data — excluded..." wording — confirming the two
+  honest-skip states are genuinely different, not one generic message.
+- Multiple Emergency-fund-category goals (₹1,00,000 + ₹50,000 tagged) summed correctly to
+  ₹1,50,000 and rendered the "combined... across 2 Emergency fund goals" label, confirmed live with
+  a real gap scenario selected (30.0 months covered against a ₹5,000/mo-only obligation case).
+- Fully-empty state (no loans/goals/insurance data at all): honest "No EMI, planned SIP, or
+  insurance premium figures found yet..." empty-state, no crash, no fabricated number.
+- **Read-only guarantee**: compared `loans_data_v1`/`goals_data_v1`/`insurance_data_v1` byte-for-
+  byte before and after interacting with every control on this new card (gap presets, gap number
+  field, buffer-source `<select>`, manual-buffer field) — all three untouched; confirmed
+  `synthesis_data_v1.shock` is the only key written, holding exactly `{gapMonths, bufferSource,
+  manualBuffer}`.
+- **Full regression**: seeded realistic data across all 5 source modules at once and confirmed
+  every existing card (Financial independence, Net worth, Concentration check, Portfolio
+  performance, Goal progress — including its Emergency-fund coverage line, unaffected — Debt &
+  loans, Insurance adequacy) still renders correctly in the same order as before, with the new
+  Income-shock card inserted directly after Financial independence and its own overview tile
+  appended after the FI tile; 0 console errors.
+- **Mobile (375×812) and both themes**: a full DOM text-node sweep (not a sample) across a
+  populated page found 0 nodes under 13px in either theme/viewport combination; the new card's
+  `#shock_gap_months` input computes to 16px on mobile (the shared `.field input` mobile override,
+  avoids iOS auto-zoom-on-focus) — confirmed via `getComputedStyle`, not assumed from the CSS
+  source alone.
+
+**Found, not fixed, flagged for a future session**: see the new "Known gaps" entry above —
+`projectGoal()`'s `target` computation (used only by the Goals card, unrelated to this card) still
+doesn't run inflation-mode goals through `effectiveTarget()` the way `goals/index.html`'s own copy
+does, discovered while reading that function closely for the fix above.
+
+Files touched: `/home/user/Financial-OS/synthesis/index.html`.
+
+### Fix (2026-12-01, reviewer-found) — an active loan with no EMI entered silently counted as ₹0
+`financial-os-reviewer` independently re-derived the Income-shock card above and found a real gap:
+the EMI row summed `activeLoanRows.reduce((s,l)=>s+(+l.emiAmount||0),0)` with no distinction for a
+loan that has an outstanding balance but no `emiAmount` entered yet — it silently contributed ₹0 to
+the total instead of being flagged, unlike the premium row three lines below it, which already
+correctly distinguishes "no insurance data" from "policies tracked but no premium entered". This is
+the exact wrong-direction failure this app exists to avoid: it understates fixed obligations and
+therefore *overstates* months-covered for precisely the person with a real, large, unentered loan.
+Live-reproduced: a ₹20L home loan with `emiAmount:''` rendered "EMI — active loans ₹0/mo" / "1
+active loan(s), from Debt & Loan Tracker" — a confident, wrong number.
+
+Fixed by splitting `activeLoanRows` into `loansWithEmi`/`loansMissingEmi` and only summing the
+former into `emiMonthly`, mirroring the premium row's existing three-state pattern: no loans
+tracked / loans tracked but none have an EMI figure / some counted and some excluded, each stated
+explicitly rather than any case defaulting to a silent zero. Verified live with 3 scenarios: a loan
+with no EMI at all (now shows "—", explicit exclusion message, `emiMonthly:0` is correctly *not*
+included in a confident total); a mixed case (one loan with EMI, one without — only the first
+counted, the second named as excluded); and a full regression of the original hand-traced example
+(₹28,000 EMI + ₹12,000 SIP + ₹2,000 premium-equivalent → "5.0 of 3 months covered," unchanged). 0
+console errors across all three. `node --check` clean on the extracted script.
+
+MASTER_ROADMAP.md's Life Confidence item 3 entry already claimed three distinct EMI honest-skip
+states before this fix — that claim was inaccurate at the time (the code only had two), flagged by
+the reviewer; it's accurate now that this fix actually implements the third state, so no wording
+change was needed there, only the code.
 
 Files touched: `/home/user/Financial-OS/synthesis/index.html`.

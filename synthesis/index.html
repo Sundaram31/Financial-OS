@@ -159,12 +159,18 @@ const STORAGE_KEY = 'synthesis_data_v1';
 // section below for the double-counting reason), manualAssets/monthlyInvestment/expectedReturn/
 // monthlyExpenses/multiple are all plain editable numbers owned here, none silently blended.
 function defaultFI(){ return { assetsSource:'', manualAssets:'', monthlyInvestment:'', expectedReturn:'8.5', monthlyExpenses:'', multiple:'25' }; }
-function defaultData(){ return { annualIncome: '', fi: defaultFI() }; }
+// shock: Income-shock stress test inputs (Life Confidence pillar item 3) -- gapMonths is the
+// length of a modeled contract-delay/income-gap scenario (deliberately NO default -- see the
+// render function below), bufferSource picks which buffer figure to use (never summed against a
+// second source), manualBuffer backs the manual-entry option. All plain editable values owned here.
+function defaultShock(){ return { gapMonths:'', bufferSource:'', manualBuffer:'' }; }
+function defaultData(){ return { annualIncome: '', fi: defaultFI(), shock: defaultShock() }; }
 function loadData(){
   try{
     const raw = localStorage.getItem(STORAGE_KEY);
     const d = raw ? JSON.parse(raw) : defaultData();
     d.fi = Object.assign(defaultFI(), d.fi||{}); // fills in any FI sub-fields missing from older saves
+    d.shock = Object.assign(defaultShock(), d.shock||{}); // same, for older saves without the shock sub-object
     return d;
   }
   catch(e){ return defaultData(); }
@@ -454,6 +460,16 @@ function renderConcentrationCard(container){
 // ============================================================
 // Identical math to goals/index.html's projectGoal() -- kept in lockstep with that module
 // rather than a paraphrase, since the two need to agree on what "on track" means.
+//
+// Fixed 2026-12-01: this copy had drifted from goals/index.html's SIP convention. goals/index.html
+// switched its own projectGoal() to annuity-due (each month's contribution compounds as if invested
+// at the START of that month -- an extra *(1+monthlyRate) period vs. the ordinary-annuity formula)
+// on 2026-08-10, but this copy was never updated to match -- a real, documented drift (see
+// MASTER_ROADMAP.md's 2026-08-10/08-11 entries and this file's own Known gaps list). Fixed by
+// copying the corrected annuityFactor line verbatim from goals/index.html's current projectGoal();
+// everything else in this function (target/monthsLeft computation) is unchanged, since the
+// documented drift was specifically about the SIP formula, not the target/date math. See
+// synthesis/PROGRESS.md's 2026-12-01 entry for the hand-traced verification against Goals itself.
 function projectGoal(goal){
   const currentValue = (goal.investments||[]).reduce((s,r)=>s+(+r.value||0),0);
   const target = +goal.targetAmount || 0;
@@ -467,7 +483,8 @@ function projectGoal(goal){
   if(monthsLeft!==null && monthsLeft>0){
     const growthFactor = Math.pow(1+monthlyRate, monthsLeft);
     const fvCurrent = currentValue * growthFactor;
-    const fvContrib = monthlyRate>0 ? pmt * ((growthFactor-1)/monthlyRate) : pmt*monthsLeft;
+    const annuityFactor = monthlyRate>0 ? ((growthFactor-1)/monthlyRate) * (1+monthlyRate) : monthsLeft;
+    const fvContrib = pmt * annuityFactor;
     projectedValue = fvCurrent + fvContrib;
   }
   const progressPct = target>0 ? Math.min(100, (currentValue/target)*100) : 0;
@@ -965,6 +982,211 @@ function renderFICard(container){
 }
 
 // ============================================================
+// INCOME-SHOCK STRESS TEST -- Life Confidence pillar item 3 (MASTER_ROADMAP.md): "next contract
+// delayed N months, modeled against fixed obligations (EMI, SIPs, premiums)" for contract-based
+// (seafarer) income. Reads loans_data_v1, goals_data_v1, and insurance_data_v1 -- same read-only
+// rule as every other card on this page. Turns a vague worry into one concrete, answerable
+// question: if the next contract is delayed by N months, does the Emergency Fund buffer cover the
+// fixed bills that keep coming due anyway?
+// ============================================================
+
+// Copied verbatim from goals/index.html's efTier() (built 2026-08-10 for the Emergency Fund
+// Adequacy calculator) -- same calm/factual three-tier framing, reused here rather than inventing
+// a second tiering scheme, since "months of X covered by a buffer" is the exact same shape of
+// question goals/index.html already answers for "months of expenses covered by tagged savings".
+// Below ~3 months is "low" regardless of the scenario length; between 3 and the scenario length is
+// "building"; at/above the scenario length is "adequate".
+function efTier(monthsCovered, monthsWanted){
+  if(monthsCovered < 3) return {color:'var(--rust)', label:'Low coverage'};
+  if(monthsCovered < monthsWanted) return {color:'var(--gold)', label:'Building coverage'};
+  return {color:'var(--green)', label:'Adequate coverage'};
+}
+
+// All "Emergency fund" category goals (not just the one findEFGoalWithExpenses() above looks for,
+// which additionally requires efMonthlyExpenses>0 -- that extra condition is specific to the FI
+// card's expense-suggestion feature and doesn't belong here). A goal only needs to exist in this
+// category to count as buffer money; its tagged investments total is exactly the same figure the
+// Emergency Fund Adequacy calculator itself surfaces (goal.investments summed) -- reused, not
+// recomputed differently.
+function efBufferGoals(){
+  if(!goalsHasData(goalsData)) return [];
+  return goalsData.goals.filter(g=>g.category==='Emergency fund');
+}
+function efGoalTagged(g){ return (g.investments||[]).reduce((s,r)=>s+(+r.value||0),0); }
+function efBufferTotal(){ return efBufferGoals().reduce((s,g)=>s+efGoalTagged(g),0); }
+
+// Same safe-fallback pattern as effectiveAssetsSource() above: if the stored preference points at
+// a source with no data (e.g. the Emergency Fund goal was deleted), fall back rather than silently
+// computing from a stale/zero figure.
+function effectiveBufferSource(shock, hasEFBuffer){
+  let src = shock.bufferSource;
+  if(!src) src = hasEFBuffer ? 'efgoal' : 'manual';
+  if(src==='efgoal' && !hasEFBuffer) src = 'manual';
+  return src;
+}
+
+// Deliberately NOT offered as buffer sources here: Net Worth's Investments category and Portfolio
+// Tracker's tracked value. Both can legitimately include retirement-locked money (EPF/PPF) or
+// holdings already counted elsewhere (see the Financial independence card's and Concentration
+// card's own double-counting notes above) -- treating either as "available during an income gap"
+// would risk exactly the "silently counting locked money as available cash" failure mode
+// goals/PROGRESS.md's 2026-08-10 Emergency Fund Adequacy entry was built specifically to avoid. The
+// Emergency Fund goal is the one figure in this app actually curated for "money available in an
+// emergency" (with its own in-UI warning against tagging retirement-locked funds there) -- so it
+// is the only automatic source offered; anything else is manual entry, explicit and never summed.
+function computeIncomeShock(){
+  const shock = data.shock;
+  const gapMonths = +shock.gapMonths || 0;
+
+  // Fixed obligations ----------------------------------------------------
+  const hasLoans = loansHasData(loansData);
+  const activeLoanRows = hasLoans ? loansData.loans.filter(l=>amortizationSummary(l).outstanding>0) : [];
+  // An active loan with no EMI entered must NOT silently count as a ₹0 obligation -- that would
+  // understate fixed obligations and overstate months-covered for exactly the person who most
+  // needs an accurate number (a real loan they just haven't finished entering). Split it out and
+  // say so, the same way the premium row below already distinguishes "no data" from "data present,
+  // figure missing".
+  const loansWithEmi = activeLoanRows.filter(l=>(+l.emiAmount||0)>0);
+  const loansMissingEmi = activeLoanRows.filter(l=>!((+l.emiAmount||0)>0));
+  const emiMonthly = loansWithEmi.reduce((s,l)=>s+(+l.emiAmount||0),0);
+
+  const hasGoalsSip = goalsHasData(goalsData) && goalsMonthlyTotal>0;
+  const sipMonthly = goalsMonthlyTotal; // same figure the FI card already reads -- not recomputed
+
+  const hasInsurance = insuranceHasData(insuranceData);
+  const totalAnnualPremium = hasInsurance ? insuranceData.policies.reduce((s,p)=>s+(+p.premium||0),0) : 0;
+  const hasPremiumFigure = hasInsurance && totalAnnualPremium>0;
+  const premiumMonthly = totalAnnualPremium/12; // insurance_data_v1 stores an ANNUAL premium per policy
+
+  const fixedMonthly = emiMonthly + sipMonthly + premiumMonthly;
+
+  // Buffer -----------------------------------------------------------------
+  const efGoals = efBufferGoals();
+  const hasEFBuffer = efGoals.length>0;
+  const efTotal = efBufferTotal();
+  const src = effectiveBufferSource(shock, hasEFBuffer);
+  let bufferAmount, bufferLabel;
+  if(src==='efgoal'){
+    bufferAmount = efTotal;
+    bufferLabel = efGoals.length===1
+      ? `your "${efGoals[0].name||'Emergency fund'}" goal's tagged investments`
+      : `your combined tagged investments across ${efGoals.length} Emergency fund goals`;
+  } else {
+    bufferAmount = +shock.manualBuffer || 0;
+    bufferLabel = 'your manually entered buffer';
+  }
+
+  const monthsCovered = fixedMonthly>0 ? bufferAmount/fixedMonthly : null;
+  const gapTotal = (gapMonths>0 && fixedMonthly>0) ? fixedMonthly*gapMonths : null;
+  const shortfall = gapTotal!==null ? gapTotal - bufferAmount : null;
+
+  return { gapMonths, hasLoans, activeLoanRows, loansWithEmi, loansMissingEmi, emiMonthly, hasGoalsSip, sipMonthly, hasInsurance,
+    hasPremiumFigure, totalAnnualPremium, premiumMonthly, fixedMonthly, efGoals, hasEFBuffer, efTotal,
+    src, bufferAmount, bufferLabel, monthsCovered, gapTotal, shortfall };
+}
+
+function renderIncomeShockCard(container){
+  const shock = data.shock;
+  const r = computeIncomeShock();
+  const card = document.createElement('div');
+  card.className = 'card';
+
+  let headline;
+  if(r.fixedMonthly<=0){
+    headline = `<div class="empty-state"><p>No EMI, planned SIP, or insurance premium figures found yet in Debt &amp; Loan Tracker, Goals, or Insurance Tracker — add at least one there to see a real stress test here.</p></div>`;
+  } else if(r.gapMonths<=0){
+    headline = `<div class="empty-state"><p>Pick how many months a delayed contract or income gap would last, below, to see whether your buffer covers it.</p></div>`;
+  } else {
+    const tier = efTier(r.monthsCovered, r.gapMonths);
+    headline = `
+      <div class="result-box">
+        <div class="verdict" style="color:${tier.color};">${r.monthsCovered.toFixed(1)} of ${r.gapMonths} months covered</div>
+        <div class="verdict-detail">At ${fmtINR(r.fixedMonthly)}/month in fixed obligations (EMI + planned SIPs + insurance premiums), a buffer of ${fmtINR(r.bufferAmount)} (${r.bufferLabel}) covers ${r.monthsCovered.toFixed(1)} months of a gap with zero income coming in. <strong style="color:${tier.color};">${tier.label}</strong> for a ${r.gapMonths}-month scenario — ${r.shortfall<=0 ? `covers it in full, with ${fmtINR(-r.shortfall)} left over.` : `falls short by ${fmtINR(r.shortfall)} over that period.`}</div>
+      </div>
+    `;
+  }
+
+  const emiRow = `
+    <div class="item-row">
+      <div class="item-row-head"><div class="item-row-title">EMI — active loans</div><div class="item-row-figure">${r.loansWithEmi.length>0 ? fmtINR(r.emiMonthly)+'/mo' : '—'}</div></div>
+      <div class="item-row-sub">${
+        !r.hasLoans ? 'No loans tracked — excluded from the total below (not assumed zero, just not entered)'
+        : r.loansMissingEmi.length===0 ? `${r.activeLoanRows.length} active loan(s), from Debt &amp; Loan Tracker`
+        : r.loansWithEmi.length===0 ? `${r.activeLoanRows.length} active loan(s), but none have an EMI figure entered yet — excluded from the total below (not assumed zero)`
+        : `${r.loansWithEmi.length} active loan(s) counted (${fmtINR(r.emiMonthly)}/mo) — ${r.loansMissingEmi.length} more active loan(s) have no EMI entered yet and are excluded from this total (not assumed zero)`
+      }</div>
+    </div>`;
+  const sipRow = `
+    <div class="item-row">
+      <div class="item-row-head"><div class="item-row-title">Planned SIPs / goal contributions</div><div class="item-row-figure">${r.hasGoalsSip ? fmtINR(r.sipMonthly)+'/mo' : '—'}</div></div>
+      <div class="item-row-sub">${r.hasGoalsSip ? 'Sum of all goals\' planned monthlyContribution, from Goals' : 'No goals with a planned monthly contribution yet — excluded from the total below'}</div>
+    </div>`;
+  const premiumRow = `
+    <div class="item-row">
+      <div class="item-row-head"><div class="item-row-title">Insurance premiums</div><div class="item-row-figure">${r.hasPremiumFigure ? fmtINR(r.premiumMonthly)+'/mo' : '—'}</div></div>
+      <div class="item-row-sub">${r.hasPremiumFigure
+        ? `${fmtINR(r.totalAnnualPremium)}/year across all policies, ÷12 — from Insurance Tracker`
+        : (r.hasInsurance ? 'Policies tracked, but no premium figures entered in Insurance Tracker — excluded from the total below (not assumed zero)' : 'No insurance data — excluded from the total below (not assumed zero)')}</div>
+    </div>`;
+  const totalRow = `
+    <div class="item-row" style="background:transparent; border-color:var(--gold-dim);">
+      <div class="item-row-head"><div class="item-row-title">Total fixed obligations / month</div><div class="item-row-figure">${fmtINR(r.fixedMonthly)}</div></div>
+    </div>`;
+
+  card.innerHTML = `
+    <h3>Income-shock stress test</h3>
+    <div class="card-sub">For contract-based income — if your next contract or job is delayed, do your fixed bills still get covered? A concrete answer instead of a vague worry.</div>
+    ${headline}
+
+    <div class="section-title">Fixed obligations breakdown</div>
+    ${emiRow}${sipRow}${premiumRow}${totalRow}
+
+    <div class="section-title">Gap length to model</div>
+    <div class="field-row">
+      <div class="field" style="flex-basis:100%;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+          ${[1,3,6].map(m=>`<button type="button" class="btn small ${(+shock.gapMonths===m)?'primary':'ghost'}" data-gap-preset="${m}">${m} month${m>1?'s':''}</button>`).join('')}
+        </div>
+        <input id="shock_gap_months" type="number" step="1" min="0" value="${shock.gapMonths||''}" placeholder="e.g. 3">
+      </div>
+    </div>
+    <p class="helptext">How many months would your next contract/income gap realistically last? No default assumed — pick a preset above or enter your own.</p>
+
+    <div class="section-title">Buffer available to cover the gap</div>
+    <p class="helptext" style="margin-bottom:8px;">Only your Emergency Fund goal's tagged investments are offered automatically here — Net Worth's and Portfolio's totals can include retirement-locked money (EPF/PPF) or holdings already counted elsewhere, so they're deliberately not pulled in as a buffer source. Pick manual entry if you want to use a different figure.</p>
+    <div class="field-row">
+      <div class="field" style="flex-basis:100%;">
+        <select id="shock_buffer_source">
+          <option value="efgoal" ${!r.hasEFBuffer?'disabled':''} ${r.src==='efgoal'?'selected':''}>Emergency fund goal's tagged investments${r.hasEFBuffer?` — ${fmtINR(r.efTotal)} (live)`:' — no Emergency fund goal found'}</option>
+          <option value="manual" ${r.src==='manual'?'selected':''}>Manual entry</option>
+        </select>
+      </div>
+    </div>
+    ${r.src==='manual' ? `
+    <div class="field-row">
+      <div class="field"><label>Buffer amount (₹)</label><input id="shock_manual_buffer" type="number" value="${shock.manualBuffer||''}" placeholder="e.g. 300000"></div>
+    </div>
+    ` : ''}
+    ${!r.hasEFBuffer ? `<p class="helptext">No "Emergency fund" category goal found in Goals — <a href="../goals/">add one there</a>, or enter a manual buffer figure above.</p>` : ''}
+
+    <div class="notice warn" style="margin-top:16px;">
+      <strong>What this does and doesn't model.</strong> This assumes zero income during the gap, and that EMIs, planned SIP contributions, and insurance premiums all keep being paid in full and on schedule — in a real gap you might pause SIPs or renegotiate a premium, which would lower your real obligations below this estimate. Insurance premiums are annualized and divided by 12, so a real premium due as one annual lump payment would hit harder in that one month than this average suggests. This only models the fixed-obligations side — it isn't an Emergency Fund adequacy check on its own (see Goals' own Emergency Fund calculator for that), and it doesn't model any partial income continuing during the gap (severance, leave pay, etc).
+    </div>
+  `;
+  container.appendChild(card);
+
+  const gapInput = card.querySelector('#shock_gap_months');
+  gapInput.onchange = (e)=>{ data.shock.gapMonths = e.target.value; saveData(); render(); };
+  card.querySelectorAll('[data-gap-preset]').forEach(btn=>{
+    btn.onclick = ()=>{ data.shock.gapMonths = btn.dataset.gapPreset; saveData(); render(); };
+  });
+
+  card.querySelector('#shock_buffer_source').onchange = (e)=>{ data.shock.bufferSource = e.target.value; saveData(); render(); };
+  const manualBufferInput = card.querySelector('#shock_manual_buffer');
+  if(manualBufferInput) manualBufferInput.onchange = (e)=>{ data.shock.manualBuffer = e.target.value; saveData(); render(); };
+}
+
+// ============================================================
 // TOP OVERVIEW ROW -- one headline number per pillar, numbers first per the usability bar
 // ============================================================
 function renderOverview(container){
@@ -1026,6 +1248,16 @@ function renderOverview(container){
     tiles.push(`<div class="stat-tile accent"><div class="stat-label">Financial independence</div><div class="stat-value">${fmtDate(fiResult.fiDate)}</div><div class="stat-note">~${(fiResult.months/12).toFixed(1)} years, at ${fiResult.expectedReturn}% assumed return</div></div>`);
   }
 
+  const shockResult = computeIncomeShock();
+  if(shockResult.fixedMonthly<=0){
+    tiles.push(`<div class="stat-tile"><div class="stat-label">Income-shock buffer</div><div class="stat-value" style="font-size:14px; color:var(--muted);">No data</div></div>`);
+  } else if(shockResult.gapMonths<=0){
+    tiles.push(`<div class="stat-tile"><div class="stat-label">Income-shock buffer</div><div class="stat-value" style="font-size:14px; color:var(--muted);">Pick a gap length below</div></div>`);
+  } else {
+    const shockTier = efTier(shockResult.monthsCovered, shockResult.gapMonths);
+    tiles.push(`<div class="stat-tile"><div class="stat-label">Income-shock buffer</div><div class="stat-value" style="color:${shockTier.color};">${shockResult.monthsCovered.toFixed(1)} mo</div><div class="stat-note">covers a ${shockResult.gapMonths}-month gap at ${fmtINR(shockResult.fixedMonthly)}/mo obligations</div></div>`);
+  }
+
   wrap.innerHTML = tiles.join('');
   container.appendChild(wrap);
 }
@@ -1052,6 +1284,10 @@ function render(){
   content.appendChild(tFI);
   renderFICard(content);
 
+  const tShock = document.createElement('div'); tShock.className='section-title'; tShock.textContent='Income-shock stress test';
+  content.appendChild(tShock);
+  renderIncomeShockCard(content);
+
   const t1 = document.createElement('div'); t1.className='section-title'; t1.textContent='Net worth & investments';
   content.appendChild(t1);
   renderNetWorthCard(content);
@@ -1072,13 +1308,13 @@ function render(){
   details.innerHTML = `
     <summary>About this page <span class="summary-hint">— scope, and what's deliberately not here yet</span></summary>
     <div class="details-body">
-      <p>This is a read-only view. It never writes to Net Worth, Goals, Portfolio, Debt &amp; Loan, or Insurance Tracker's data — it only reads what's already there (same-origin localStorage, since every module deploys under the same site). The exceptions are Synthesis's own two owned pieces of data: the annual income figure (Insurance adequacy card) and the Financial independence inputs (assets source choice, monthly investment/expenses, return, and multiple).</p>
-      <p>Built as a first pass at the "annual financial health report card" from the roadmap's Life Confidence pillar: net worth + trend, per-goal progress, portfolio performance, debt picture, and insurance adequacy — the parts genuinely computable from data that already exists in this app. The Financial independence card (pillar item 2) was added later, as its own combined projection across investable assets and goals' planned contributions.</p>
+      <p>This is a read-only view. It never writes to Net Worth, Goals, Portfolio, Debt &amp; Loan, or Insurance Tracker's data — it only reads what's already there (same-origin localStorage, since every module deploys under the same site). The exceptions are Synthesis's own owned pieces of data: the annual income figure (Insurance adequacy card), the Financial independence inputs, and the Income-shock stress test inputs.</p>
+      <p>Built as a first pass at the "annual financial health report card" from the roadmap's Life Confidence pillar: net worth + trend, per-goal progress, portfolio performance, debt picture, and insurance adequacy — the parts genuinely computable from data that already exists in this app. The Financial independence card (pillar item 2) and the Income-shock stress test (pillar item 3) were added later, each its own combined projection across multiple modules' data.</p>
       <p>Deliberately left out, still:</p>
       <ul>
         <li>What-if fund-switch / capital gains tax modeling — needs Portfolio's sold-position (realized gains) tracking joined with ITRGenie's tax logic; Portfolio has the sold-lot data now (2026-08-10) but this page hasn't been extended to surface it.</li>
         <li>Legally-reducible tax synthesis across Portfolio + ITRGenie — same blocker as above.</li>
-        <li>Income-shock stress test, retirement corpus projection, family resilience/estate planning, and the other later Life Confidence items — not this pass's scope.</li>
+        <li>Retirement corpus projection, family resilience/estate planning, and the other later Life Confidence items — not this pass's scope.</li>
       </ul>
       <p>Refresh this page after adding data elsewhere, or use the ↻ Refresh button, if a section looks out of date — it reads localStorage once when the page loads, not continuously.</p>
     </div>

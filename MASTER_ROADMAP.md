@@ -322,6 +322,31 @@ data before designing the Portfolio module's data model.
   with 43 real headless-Chromium (Playwright) checks including a full
   hand-traced example. See `synthesis/PROGRESS.md`'s 2026-08-11 entry and
   this file's updated Life Confidence pillar item 2 above for full detail.
+- 2026-12-01: Fixed the drift flagged in the 2026-08-10/08-11 entries above --
+  `synthesis/index.html`'s own `projectGoal()` copy (used by its Goals card)
+  had never been updated to match `goals/index.html`'s 2026-08-10
+  annuity-due SIP fix, so Synthesis's Goals card could disagree with Goals
+  itself on a goal's projected value and on-track verdict. Read Goals'
+  actual current `projectGoal()` first, then copied its corrected annuity
+  factor line verbatim (a minimal, targeted fix -- only the SIP-convention
+  line changed, matching the documented scope of the drift). Hand-traced
+  verification against both live modules confirmed an exact match
+  (₹3,91,591 projected value for the same goal in both), and a constructed
+  boundary case confirmed the fix actually flips a real On track/Behind
+  disagreement, not just a rounding difference. The Financial independence
+  card's `monthsToReachTarget()` (built 2026-08-11, already annuity-due) is
+  a fully independent function and confirmed unaffected (byte-identical
+  output before/after). A separate, previously-undocumented drift was found
+  during this same read-through and deliberately NOT folded into this fix
+  (different root cause -- target computation, not SIP math): this file's
+  `projectGoal()` still doesn't run inflation-mode goals through Goals'
+  `effectiveTarget()` -- flagged in `synthesis/PROGRESS.md`'s Known gaps for
+  a future session.
+- 2026-12-01, same day: Built the Life Confidence pillar's item 3,
+  **Income-shock stress test**, in `synthesis/index.html`. See the updated
+  Life Confidence pillar item 3 below for full detail and
+  `synthesis/PROGRESS.md`'s 2026-12-01 entry for the hand-traced
+  verification and full test matrix.
 
 ## Life Confidence — a 9th pillar (added 2026-08-07)
 Everything so far tracks and computes. This pillar exists for a different
@@ -384,10 +409,35 @@ the original 8-pillar list.
    cards are unchanged. See `synthesis/PROGRESS.md`'s 2026-08-11 entry for
    full detail, including the still-open `projectGoal()` drift this task
    deliberately did not touch.
-3. **Income-shock stress test** — for contract-based income (seafarer
-   specifically): "next contract delayed 3 months" modeled against fixed
-   obligations (EMI, SIPs, premiums). Turns a vague worry into a concrete,
-   answerable question.
+3. **Income-shock stress test — DONE (2026-12-01, `/synthesis/`).** New card +
+   overview tile: "next contract delayed N months" (1/3/6-month presets, no
+   default assumed, plus free entry) modeled against fixed obligations read
+   live from three other modules — EMI from active loans (`loans_data_v1`,
+   `amortizationSummary().outstanding>0`, reusing the Debt card's own
+   function), planned SIP/goal contributions (`goals_data_v1`, the same
+   `goalsMonthlyTotal` the FI card already reads), and insurance premiums
+   (`insurance_data_v1`'s `premium` field, confirmed by reading
+   `insurance/index.html` to be an ANNUAL figure, ÷12 here with that
+   assumption disclosed in-UI, not silently treated as monthly or as zero).
+   Covered by an explicit buffer-source picker — Emergency Fund goal's
+   tagged investments (summed across every such goal, not just the first)
+   or manual entry — deliberately NOT offering Net Worth or Portfolio as a
+   buffer source even as an opt-in, since both can include retirement-locked
+   or already-double-counted money, the same risk already designed around
+   for the FI and Concentration cards. Verdict tiering (`efTier()`) is
+   copied verbatim from Goals' own Emergency Fund Adequacy calculator
+   (<3 months = Low, <scenario length = Building, ≥scenario length =
+   Adequate) rather than inventing a second scheme. Every obligation line
+   states what's included/excluded rather than silently defaulting to zero
+   (no loans tracked vs. loans tracked with no EMI vs. policies tracked with
+   no premium entered are three distinct honest messages). Verified with
+   real headless-Chromium (Playwright) including a full hand-traced example
+   (₹28,000 EMI + ₹12,000 SIP + ₹2,000 premium-equivalent = ₹42,000/mo
+   obligations, ₹2,10,000 EF buffer, 3-month gap → "5.0 of 3 months
+   covered," Adequate, ₹84,000 left over), a shortfall case, multiple-EF-
+   goal summing, read-only guarantee against all 3 source keys, mobile/both
+   themes, and full regression of every other card. See
+   `synthesis/PROGRESS.md`'s 2026-12-01 entry for full detail.
 4. **Retirement/pension corpus projection** — "at current savings rate,
    retiring at age X, will I have enough." Seafarer PF/pension rules are
    specific, not generic EPF -- needs real research before building (same
