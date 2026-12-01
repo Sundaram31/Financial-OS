@@ -827,3 +827,11 @@ errors in either module across all checks. Real headless-Chromium (`playwright-c
 `@sparticuz/chromium`, same route used by prior sessions' paste-parsing safety work).
 
 Files touched: `/home/user/Financial-OS/synthesis/index.html`.
+
+### Fix (2026-12-01) — same pill-shaped progress bar issue as goals/index.html
+Same root cause and fix as goals/PROGRESS.md's entry of the same date (this file has its own
+separate copy of `.progress-track`, used by the Goals card): `border-radius:6px` on a 12px-tall bar
+(exactly half its height, a full pill/capsule) brought down to `4px`, matching this app's other
+bar-like elements. No data/logic change.
+
+Files touched: `/home/user/Financial-OS/synthesis/index.html`.

@@ -435,3 +435,18 @@ Playwright, rail/content populated, 0 page errors). Fix: wrapped every remaining
 on failure — no behavior change for a normal browser, where this never throws.
 
 Files touched: `/home/user/Financial-OS/goals/index.html`.
+
+### Fix (2026-12-01) — progress bar read as a game/XP bar, not a financial ledger
+User feedback: the app's layout "looks childish." Investigated via screenshots across every
+module rather than guessing — the one concrete, reproducible outlier found: `.progress-track`'s
+`border-radius:7px` on a 14px-tall bar is exactly half its own height, i.e. a fully-rounded
+pill/capsule shape. Every other bar-like element in this app (Net Worth's asset/liability split
+bar, `.breakdown-bar`) uses a fixed, modest ~4px radius regardless of the element's size; this was
+the one place that scaled radius with height instead, which on a long horizontal bar reads as a
+mobile game's XP/health bar rather than a ledger-style progress indicator — a real, specific,
+fixable cause rather than a vague aesthetic complaint. Fixed: `border-radius:7px` → `4px`, matching
+the radius already used by this file's own inputs/buttons and Net Worth's split bar. Verified via
+screenshot (clearly crisper, no longer pill-shaped) and `getComputedStyle` (confirms 4px applied).
+No data/logic change.
+
+Files touched: `/home/user/Financial-OS/goals/index.html`.
