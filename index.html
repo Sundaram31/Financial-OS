@@ -11,17 +11,33 @@
     --mono: 'IBM Plex Mono', 'Courier New', monospace;
     --serif: 'Source Serif 4', Georgia, serif;
   }
+  /* Same light-theme values as every other module (itrgenie/portfolio/networth/goals/loans/
+     synthesis/insurance) -- this page previously only ever rendered the dark palette above. */
+  body[data-theme="light"]{
+    --bg:#F7F5F0; --panel:#FFFFFF; --panel-2:#F1EEE7; --line:#DCD7CC; --text:#242220;
+    --muted:#6B6660; --gold:#96741A; --gold-dim:#7a5f15; --green:#2F7A50; --rust:#9B3F2A;
+  }
   *{box-sizing:border-box; margin:0; padding:0;}
   body{background:var(--bg); color:var(--text); font-family:var(--mono); min-height:100vh; padding:32px 20px;}
   .wrap{max-width:640px; margin:0 auto;}
-  h1{font-family:var(--serif); font-size:28px; margin-bottom:8px;}
+  .top-row{display:flex; align-items:flex-start; justify-content:space-between; gap:14px; flex-wrap:wrap; margin-bottom:8px;}
+  h1{font-family:var(--serif); font-size:28px;}
   .sub{color:var(--muted); font-size:13px; margin-bottom:32px;}
+  .btn{background:transparent; border:1px solid var(--gold-dim); color:var(--gold); padding:8px 16px; border-radius:4px; font-family:var(--mono); font-size:13px; cursor:pointer;}
+  .btn:hover{background:rgba(201,162,39,0.08); border-color:var(--gold);}
+  .btn.small{padding:5px 10px; font-size:13px;}
+  .btn.ghost{border-color:var(--line); color:var(--muted);}
   .card{
     display:block; background:var(--panel); border:1px solid var(--line); border-radius:8px;
     padding:18px 20px; margin-bottom:14px; text-decoration:none; color:var(--text);
   }
   .card.active{border-color:var(--gold-dim);}
-  .card h2{font-family:var(--serif); font-size:18px; color:var(--gold); margin-bottom:6px;}
+  /* 20px, not the original 18px -- at bold (700) weight this clears WCAG's 14pt-bold "large text"
+     threshold (~18.67px), which matters in the light theme: gold-on-white here computes to 4.37:1,
+     just under the 4.5:1 normal-text AA minimum, but clears the large-text 3:1 minimum comfortably.
+     Found via the real relative-luminance formula while verifying this page's new light theme, not
+     eyeballed -- see INDEX.md (this page has no PROGRESS.md of its own). */
+  .card h2{font-family:var(--serif); font-size:20px; color:var(--gold); margin-bottom:6px;}
   .card p{font-size:13px; color:var(--muted); line-height:1.5;}
   .status{display:inline-block; font-size:13px; padding:2px 8px; border-radius:10px; text-transform:uppercase; letter-spacing:0.5px; font-weight:600; margin-top:8px;}
   .status.live{background:rgba(74,155,110,0.15); color:var(--green);}
@@ -31,7 +47,10 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>Financial OS</h1>
+  <div class="top-row">
+    <h1>Financial OS</h1>
+    <button class="btn small ghost" id="themeToggleBtn" type="button">☀ Light mode</button>
+  </div>
   <p class="sub">Modular personal finance tools. Each one is self-contained and works offline once loaded — nothing you enter is ever sent anywhere.</p>
 
   <a class="card active" href="./itrgenie/">
@@ -78,5 +97,24 @@
 
   <footer>Data stays in your browser's local storage on your device. Nothing is uploaded to this site or anywhere else.</footer>
 </div>
+<script>
+// Shared light/dark toggle -- same itrgenie_theme localStorage key and applyTheme() pattern every
+// other module in this app already uses, so a user's choice here carries across the whole site.
+// localStorage calls are guarded (try/catch) from the start, same as the fix every other module
+// needed on 2026-10-29 for restrictive contexts (sandboxed iframes, some embedded previews, certain
+// Safari private-browsing configurations) where localStorage throws instead of just being empty.
+const THEME_KEY = 'itrgenie_theme';
+function applyTheme(theme){
+  document.body.dataset.theme = theme;
+  const btn = document.getElementById('themeToggleBtn');
+  if(btn) btn.textContent = theme==='light' ? '● Dark mode' : '☀ Light mode';
+  try{ localStorage.setItem(THEME_KEY, theme); }catch(e){}
+}
+document.getElementById('themeToggleBtn').onclick = ()=>{
+  const current = document.body.dataset.theme === 'light' ? 'light' : 'dark';
+  applyTheme(current==='light' ? 'dark' : 'light');
+};
+applyTheme((()=>{ try{ return localStorage.getItem(THEME_KEY); }catch(e){ return null; } })() || 'dark');
+</script>
 </body>
 </html>

@@ -86,7 +86,15 @@
   .notice.warn{ border-color:var(--rust); background:rgba(181,83,60,0.09); }
   .notice.warn strong{ color:var(--rust); }
   .match-tag{ display:inline-block; font-size:13px; padding:1px 7px; border-radius:9px; text-transform:uppercase; letter-spacing:0.3px; font-weight:600; background:rgba(74,155,110,0.15); color:var(--green); margin-left:6px; }
-  .match-tag.isin{ background:rgba(126,168,201,0.18); color:#7EA8C9; }
+  /* ISIN-pattern match is a fallback signal (no header text matched; a column's own cell values
+     happened to look like ISIN codes instead) -- a weaker-confidence detection than an explicit
+     header-text match, not a second "success" color. Reuses this app's existing --muted token and
+     the exact same tint formula already established by .tag.muted elsewhere in this file (e.g. the
+     "stale" price tag, the "unclassified" capital-gains term tag) rather than the prior one-off
+     #7EA8C9 blue, which was outside the --gold/--green/--rust/--muted palette. Verified AA: 5.44:1
+     (dark theme) / 5.02:1 (light theme) against this tag's actual composited background, using the
+     real WCAG relative-luminance formula -- both comfortably clear the 4.5:1 normal-text threshold. */
+  .match-tag.isin{ background:rgba(154,160,168,0.15); color:var(--muted); }
   .import-group{ border:1px solid var(--line); border-radius:6px; padding:12px 14px; margin-top:12px; background:var(--panel-2); }
   .import-group h4{ font-family:var(--serif); font-size:14px; margin-bottom:8px; }
   .pw-row{ display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap; margin-top:10px; }

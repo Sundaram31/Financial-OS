@@ -301,13 +301,14 @@ CDN from this build environment), 26 checks, all passing:
   `{categories: {key: {label, rows: [{label, value}]}}, liabilities, snapshots}`, is unchanged;
   only *how* a row gets added changed, not what a row looks like once added).
 
-**Known gap, flagged, not fixed here (pre-existing, found while reading this code)**: Liabilities'
+~~**Known gap, flagged, not fixed here (pre-existing, found while reading this code)**: Liabilities'
 bulk-paste box has always accepted an optional third `OutstandingAsOf` column (used to disambiguate
 column-splitting) but `parseLabelValueRow()` has only ever returned `{label, value}` — the date is
 parsed then silently discarded, never actually stored on the row. This predates this session's
 change and is unrelated to it (the guided form for Liabilities deliberately mirrors this — Label +
 Value only, no date field — rather than adding a field whose value the existing storage layer would
-just throw away). Worth a real fix in a future session if `OutstandingAsOf` is meant to be kept.
+just throw away). Worth a real fix in a future session if `OutstandingAsOf` is meant to be kept.~~
+**Fixed 2026-12-01** — see the dated entry below.
 
 ### Fix (2026-08-13, same day) — reviewer-found mobile zoom bug on the inline-edit inputs
 `financial-os-reviewer` independently re-verified this build (shape parity, single-source-of-truth
@@ -324,6 +325,62 @@ fix: raised `table.day-table input[type="text"], table.day-table input[type="num
 inside the same mobile media query. Verified live: both the guided-form inputs and the inline-edit
 inputs now measure 16px via `getComputedStyle` at 375px.
 
+
+## Fix (2026-12-01) — Liabilities' OutstandingAsOf date is now persisted and displayed
+Closes the known gap flagged on 2026-08-13 (see the struck-through "Known gap" entry above):
+`parseLabelValueRow(cols)` recognized Liabilities' optional 3rd pasted column (`OutstandingAsOf`)
+well enough to use its presence/absence for column-count disambiguation, but only ever returned
+`{label, value}` — the date itself was read then thrown away, never stored on the row object.
+
+**Fix**: `parseLabelValueRow()` now returns `asOf` (trimmed, verbatim string) alongside `label`/
+`value` when a 3rd column is present and non-empty; `addLabelValueRow(cat, rawLabel, rawValue,
+rawAsOf)` gained an optional 4th parameter and stores `asOf` on the row only when non-empty (a row
+added via the guided "Label + Value" form, which has no date field, still calls it with only 2
+arguments and gets exactly the same `{label, value}` shape as before — fully backward compatible).
+The Liabilities bulk-paste call site now passes `parsed.asOf` through to `addLabelValueRow()`.
+
+**Display, Liabilities card only**: `renderRows()` shows a small `as of <date>` helptext line under
+the Label input, for Liability rows that have an `asOf` value — never for rows without one (no
+placeholder/zero), and never for the five asset categories (that field doesn't exist there,
+unaffected). Deliberately **not** reformatted into a different layout (e.g. a whole new table
+column) to avoid widening the row at mobile widths — the table's column count/width is unchanged,
+just an extra line of text under the Label cell when present.
+
+**The date-format honesty call**: a pasted `OutstandingAsOf` value can be in any format (this
+app's own earlier paste-parsing test examples used both ISO `2026-08-01` and slash-dates like
+`15/06/2025`) — `15/06/2025` is genuinely ambiguous (DD/MM vs MM/DD) to reinterpret without
+guessing, which this project's conventions explicitly warn against. New helper `fmtAsOf(s)` only
+reformats when the stored string is unambiguous ISO (`YYYY-MM-DD`, via `/^\d{4}-\d{2}-\d{2}$/`) into
+the same `D MMM YYYY` display convention `synthesis/index.html`'s own `fmtDate()` already uses
+elsewhere in this app; any other format is shown back exactly as entered, not silently
+reinterpreted into a possibly-wrong date.
+
+**Tested live with real headless Chromium** (`playwright-core` + `@sparticuz/chromium`): pasted
+`Home loan (SBI), 3200000, 2026-08-01` — row stored as `{label, value, asOf:"2026-08-01"}` in
+`localStorage`, displayed as "as of 1 Aug 2026", and **survived a full page reload** (confirmed by
+re-reading the rendered DOM after `page.reload()`, not just localStorage); a sibling row pasted
+with no date (`Car loan (HDFC), 450000`) stored as plain `{label, value}` (no `asOf` key at all) and
+rendered with no "as of" line, both before and after reload — confirming the optional field doesn't
+break or alter rows that don't have it. A non-ISO date (`Personal loan (ICICI), 150000,
+15/06/2025`) was stored and displayed back as the literal string `15/06/2025`, not reinterpreted —
+confirming the ambiguous-format honesty guarantee. The guided "add one item" form (Label + Value,
+no date field) was regression-tested on the Liabilities card directly — still adds a plain
+`{label, value}` row with no `asOf`, unaffected. A non-liability category's bulk-paste (Investments,
+`Axis Direct equity+MF, 850000`) was regression-tested — unaffected, still plain `{label, value}`,
+confirming the 3-column `asOf` path is genuinely scoped to Liabilities only. Mobile (375×812), both
+themes: 0 text nodes under 13px (including the new "as of" line), no horizontal scroll
+(`scrollWidth` stayed at 375px with a populated Liabilities card showing both a dated and an
+undated row). `node --check` clean on the extracted script.
+
+**Flagged by review, not fixed (low priority, narrower than the ambiguous-format case above)**:
+`fmtAsOf()`'s regex only validates that a string looks like `YYYY-MM-DD`, not that the date is
+calendar-valid — `new Date('2025-02-30')` silently rolls over to 2 March in JS. This is a real gap,
+but a materially smaller risk than the DD/MM-vs-MM/DD ambiguity this fix exists to avoid (that case
+involves a genuinely correct date read the wrong way; this one involves an already-malformed input
+to begin with). Worth a follow-up that also checks the formatted result's day-of-month round-trips
+back to the original string before trusting the reformat.
+
+Files touched: `/home/user/Financial-OS/networth/index.html`.
 
 ### Fix (2026-10-29) — unguarded localStorage calls could blank the whole page in restrictive contexts
 `applyTheme()`'s init call (`applyTheme(localStorage.getItem(THEME_KEY) || 'dark')`) ran at

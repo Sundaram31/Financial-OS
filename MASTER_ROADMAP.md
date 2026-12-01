@@ -79,6 +79,7 @@ A full personal financial system covers 8 pillars. Mapping yours against them:
   left untouched. The other two flagged items (root landing page's missing
   light theme, `portfolio/index.html`'s off-palette `.match-tag.isin` blue)
   remain open -- genuine feature/design decisions, not contrast bugs.
+  **Both closed 2026-12-01** -- see that date's entry further below.
 - 2026-08-11 (same day): App-wide pass making paste/upload entry tolerant of
   real-world formatting variation, in direct response to blunt user feedback
   that even where paste/upload is already accepted, most parsers still
@@ -119,6 +120,18 @@ A full personal financial system covers 8 pillars. Mapping yours against them:
   throughout. No cross-module data contract changed. See `INDEX.md`'s
   matching "App-wide pass" entry and each module's own `PROGRESS.md` for
   full before/after detail.
+- 2026-12-01: Closed the two items flagged as still-open in the 2026-08-11 entry above, plus two
+  other small, independently-scoped known gaps -- all four documented, routine in-module fixes, not
+  roadmap-level changes (see each module's own `PROGRESS.md` for full detail/verification). Root
+  landing page (`index.html`) now has the same light-theme variable block and shared
+  `itrgenie_theme` toggle every other module already had; `portfolio/index.html`'s
+  `.match-tag.isin` recolored from its one-off blue onto `--muted`, AA contrast verified via the
+  real relative-luminance formula in both themes. Also: `synthesis/index.html`'s `projectGoal()`
+  now runs `target` through `effectiveTarget()` (copied verbatim from `goals/index.html`), so an
+  inflation-adjusted goal's projected/target figures agree between the two modules instead of
+  reading `target=0` on the Synthesis Goals card; `networth/index.html`'s Liabilities card now
+  actually persists the optional `OutstandingAsOf` paste column onto the row (previously parsed
+  then discarded) and shows it as a small "as of" note.
 
 ## How to run a session against this roadmap
 1. Say "check the Financial-OS repo" — Claude reads this file directly from

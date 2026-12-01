@@ -1013,6 +1013,16 @@ functionality to paper over them:
    Accounts, FX, and Live-price settings moved to the renamed "Accounts & Settings" tab (formerly
    "Export & Settings") — see that dated entry below. Holdings is now scoped to table + entry/import
    only; Accounts & Settings holds account configuration + the Net Worth feed export.
+9. **The unmodified `.match-tag` (green, header-text match) is a pre-existing, already-shipped
+   near-failure of WCAG AA normal-text contrast — 4.4152:1 (dark) / 4.4615:1 (light), both just
+   under the 4.5:1 bar (13px/600-weight text doesn't qualify for the 3:1 large-text exception).**
+   Found and measured (real relative-luminance formula, not eyeballed) while fixing the sibling
+   `.match-tag.isin` tag's own off-palette color on 2026-12-01 — that fix only touched `.isin`,
+   this base rule was correctly left alone as out of scope for that task, but is flagged here now
+   so it's discoverable without reading that dated entry's prose. A real, if narrow, fix for a
+   future session: either a slightly darker/lighter `--green` shade for this specific tag context,
+   or bumping the tag's font-weight/size into the large-text category the same way root
+   `index.html`'s `.card h2` was fixed the same day.
 
 ## Deliberately NOT done yet
 - **~~The what-if fund-switch tax-modeling UI itself~~ — built 2026-08-10 (see the dated entry
@@ -1533,9 +1543,10 @@ fallback behavior as before, just at a different width threshold.
 **Cross-module consistency**: `--bg/--panel/--panel-2/--line/--text/--muted/--gold/--gold-dim/
 --green/--rust` hex values (both themes) diffed byte-for-byte against every other module —
 already identical, no drift found here. One hardcoded, non-variable color noted but *not*
-changed (out of scope — not a `--variable` consistency issue): `.match-tag.isin` uses a one-off
+changed (out of scope — not a `--variable` consistency issue): ~~`.match-tag.isin` uses a one-off
 blue (`#7EA8C9`) not part of the gold/rust/green accent system, pre-existing from this module's
-CAS-import work. Flagging for whoever next touches the palette, not resolved here.
+CAS-import work. Flagging for whoever next touches the palette, not resolved here.~~ **Fixed
+2026-12-01** — see the dated entry at the end of this file.
 
 **Contrast**: `--muted` against `--bg`/`--panel`/`--panel-2` computed at 6.5–7.4:1 dark, 4.9–5.7:1
 light — already passes WCAG AA (4.5:1) in both themes, no change needed. Separately noticed (not
@@ -1798,5 +1809,56 @@ throw on access, the unfixed file rendered 0 content; fixed, it renders fully (c
 Playwright, rail/content populated, 0 page errors). Fix: wrapped every remaining unguarded
 `localStorage.getItem`/`setItem` call in try/catch, defaulting to 'dark' theme / silent no-op save
 on failure — no behavior change for a normal browser, where this never throws.
+
+Files touched: `/home/user/Financial-OS/portfolio/index.html`.
+
+### Fix (2026-12-01) — `.match-tag.isin` recolored onto the shared palette, AA contrast verified
+Closes the long-flagged, low-priority known gap (see the struck-through entry in the 2026-08-11
+font-size/contrast pass above, also referenced from `INDEX.md`/`MASTER_ROADMAP.md`'s 2026-08-11
+status log entry): `.match-tag.isin` used a one-off blue (`#7EA8C9`) that was never part of this
+app's shared `--gold`/`--green`/`--rust`/`--muted` accent system — a leftover from this module's
+original CAS/Excel-import column-matching work, not a deliberate palette choice.
+
+**What this tag actually signals, read in context before picking a replacement**: the base
+`.match-tag` (unmodified, still green) marks a column matched by real header text (e.g. "Avg. cost"
+→ price) during Excel import's fuzzy column-detection preview — a high-confidence signal.
+`.match-tag.isin` marks the fallback case: no header matched, but a column's own cell values looked
+like a 12-character ISIN code, used as an independent signal for the symbol column specifically.
+It's not a warning (nothing is wrong with the import) and it's not the same high-confidence signal
+as an explicit header match — it's this app's own established "secondary/less-certain-but-still-
+genuine" signal, which elsewhere in this exact file is consistently `--muted` (the "stale" price
+tag on a holding with no live quote, the "unclassified" capital-gains term tag when cost basis is
+unknown, the currency tag next to an account name) — never a second "success" color. Picked
+`--muted` for that reason, reusing the *exact* existing tint formula `.tag.muted` already
+establishes elsewhere in this file (`rgba(154,160,168,0.15)` background, `color:var(--muted)`)
+rather than inventing a new one.
+
+**Contrast verified with the real WCAG relative-luminance formula, not eyeballed** — this repo has
+a known history of contrast bugs slipping past eyeball checks (see this same file's 2026-08-11
+`--rust`-as-text finding, later fixed app-wide per `MASTER_ROADMAP.md`'s matching entry). Computed
+against the tag's actual composited background (its own semi-transparent tint over the real
+ancestor panel background, not assumed hex):
+- Dark theme: `rgba(154,160,168,0.15)` over `--panel` (`#12161B`) composites to `rgb(45,48,52)`;
+  text `--muted` (`#9BA0A8`) against that = **5.44:1**.
+- Light theme: same tint over `--panel` (`#FFFFFF`) composites to `rgb(238,239,240)`; text
+  `--muted` (`#6B6660`) against that = **5.02:1**.
+Both comfortably clear WCAG AA's 4.5:1 normal-text threshold (this tag is 13px/600-weight, not
+large enough to qualify for the lower 3:1 large-text threshold, so the stricter bar applies and
+still passes with real margin) — a meaningfully safer margin than the base `.match-tag` (header
+match, green, unchanged) itself measures at 4.42–4.46:1 by the same formula, which is a pre-existing,
+shared, already-live value not touched by this fix (out of scope — it's the unmodified sibling
+rule, not the one flagged for this task).
+
+**Verified live, real headless Chromium** (`playwright-core` + `@sparticuz/chromium`): seeded the
+module-level `xlsxImport` state directly (both a `matchedBy.symbol:'isin'` row and a `'header'` row
+in the same mapping-preview table) and rendered the real Excel-import preview card — both
+`<span class="match-tag isin">ISIN pattern</span>` and `<span class="match-tag">header match</span>`
+render correctly side by side in both themes; read back the ISIN tag's actual
+`getComputedStyle().color`/`backgroundColor` and its real ancestor background, composited them
+with the formula above, and got the exact same 5.44:1 (dark) / 5.02:1 (light) as the offline
+calculation — confirming the live-rendered colors match what was computed, not just the CSS source.
+Confirmed no other `.match-tag`/`.tag` variant was touched or broke (only the `.match-tag.isin`
+rule's `background`/`color` values changed; `.match-tag`'s base rule, `.tag.green/.rust/.muted/.gold`
+are byte-identical to before).
 
 Files touched: `/home/user/Financial-OS/portfolio/index.html`.

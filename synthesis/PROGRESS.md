@@ -505,16 +505,13 @@ net worth."
   `goals/index.html`'s own annuity-due fix, carried forward again from the
   2026-08-10 entry above.~~ **Fixed 2026-12-01** — see the dated entry below
   for the before/after and hand-traced verification against Goals itself.
-- **New, found during the 2026-12-01 fix above, not fixed (flagged for a future session)**:
-  `projectGoal()` in this file computes `target` as the raw `+goal.targetAmount||0`, unlike
+- ~~`projectGoal()` in this file computes `target` as the raw `+goal.targetAmount||0`, unlike
   `goals/index.html`'s own `projectGoal()`, which runs it through `effectiveTarget(goal)` — a
   goal in "calculate from today's cost" mode (`costMode==='inflate'`, using `presentCost` +
   `inflationRate` instead of a directly-entered `targetAmount`) gets `target=0` here, understating
   its real inflation-adjusted target and excluding it from the Goals card's on-track/behind count
-  (the `withDate` filter also gates on raw `targetAmount`). This is a SEPARATE drift from the
-  annuity-due SIP convention this task was scoped to fix — deliberately not folded into the same
-  fix, since it changes a different part of the function (the target computation, not the SIP
-  math) and wasn't the documented, scoped bug. Real and worth a dedicated future fix.
+  (the `withDate` filter also gates on raw `targetAmount`).~~ **Fixed 2026-12-01** — see the dated
+  entry below for the before/after and hand-traced verification against Goals itself.
 
 ## Design invariants (same as every module)
 - Zero external dependencies, works offline once loaded.
@@ -783,5 +780,50 @@ MASTER_ROADMAP.md's Life Confidence item 3 entry already claimed three distinct 
 states before this fix — that claim was inaccurate at the time (the code only had two), flagged by
 the reviewer; it's accurate now that this fix actually implements the third state, so no wording
 change was needed there, only the code.
+
+Files touched: `/home/user/Financial-OS/synthesis/index.html`.
+
+## Fix (2026-12-01, same day) — `projectGoal()` now runs `target` through `effectiveTarget()`, matching goals/index.html
+Closes the known gap flagged earlier the same day (see the struck-through "Known gaps" entry
+above), found while fixing the SIP-formula drift in the entry just above it: this file's
+`projectGoal()` computed `target` as the raw `+goal.targetAmount||0`, while `goals/index.html`'s
+own `projectGoal()` has always run `target` through `effectiveTarget(goal)` — which, for a goal in
+"calculate from today's cost" mode (`costMode==='inflate'`, using `presentCost`+`inflationRate`
+instead of a directly-entered `targetAmount`), computes the inflation-adjusted target instead of
+reading a field that mode never fills in. The practical effect before this fix: an inflation-mode
+goal always showed `target=0` on Synthesis's Goals card — no computed target figure, excluded from
+the "N of M on track" count, and tagged "No target set" even though Goals itself showed a real,
+nonzero inflation-adjusted target for the exact same goal.
+
+**Fix**: read `goals/index.html`'s actual current `effectiveTarget()` and its `monthsUntil()`
+helper first (not guessed at), then copied both verbatim into `synthesis/index.html` (this app's
+established self-containment convention — copy, don't reference cross-file), and changed
+`projectGoal()`'s `target` line from `+goal.targetAmount || 0` to `effectiveTarget(goal)`. Three
+other spots in this file were also gating on the same raw `g.targetAmount` field instead of the
+now-correct `proj.target` — found by grepping every `targetAmount` reference in the file, not
+assumed to be the only one: the `withDate` filter (used for both the Goals card's "N of M on
+track" stat and the overview-tile "Goals on track" figure) and the per-goal `statusTag`/
+`item-row-figure` display inside `renderGoalsCard()`. All three changed to check `proj.target>0`
+instead of raw `g.targetAmount`, mirroring how `goals/index.html`'s own goal-card rendering already
+gates its status tag on `goal.targetDate` alone (relying on `proj.onTrack`'s own internal
+`target>0` check) rather than a second, redundant `targetAmount` check.
+
+**Hand-traced verification, both modules, same inflation-mode goal** (`costMode:'inflate'`,
+`presentCost: ₹10,00,000`, `inflationRate: 6%`, `targetDate` 24 months out, `monthlyContribution:
+₹15,000`, `assumedReturn: 8%`, `currentValue: ₹50,000` tagged): by hand, `effectiveTarget =
+1000000 × 1.06^2 ≈ ₹11,23,600`; `projectedValue ≈ ₹4,50,236`. Confirmed live in real
+headless-Chromium (Playwright) pages: Goals module's own expanded goal card reads "Target
+(inflation-adjusted): ₹11,23,600" and "Projected value at target date: ₹4,50,236"; Synthesis's
+Goals card, seeded with the identical goal object, now reads "₹50,000 of ₹11,23,600" with an "On
+track"/"Behind" tag computed from the same ₹11,23,600 target (previously: "₹50,000" with no "of
+₹X" at all, tagged "No target set", and excluded from the "N of M on track" denominator — confirmed
+by re-running the identical seed against the pre-fix code via `git stash`, which reproduced exactly
+that broken state: "0 of 1" instead of counting this goal).
+
+**Also verified unaffected**: a `costMode:'direct'` control goal (ordinary `targetAmount`, no
+inflation) renders identically before and after — `effectiveTarget()` returns `+goal.targetAmount`
+unchanged for that mode, so this fix only changes behavior for inflation-mode goals. 0 console
+errors in either module across all checks. Real headless-Chromium (`playwright-core` +
+`@sparticuz/chromium`, same route used by prior sessions' paste-parsing safety work).
 
 Files touched: `/home/user/Financial-OS/synthesis/index.html`.

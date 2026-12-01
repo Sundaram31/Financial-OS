@@ -253,7 +253,12 @@ function escapeHtml(s){
 // read), returns null so the caller counts it as honestly skipped rather than misassigned. Rows
 // with more than 2 columns (liabilities' optional trailing "OutstandingAsOf" date) keep the
 // original strict "first column is Label, second is Value" assumption (currency/comma-tolerant)
-// -- picking a different column there would be guessing, not detecting.
+// -- picking a different column there would be guessing, not detecting. The 3rd column (when
+// present) is the OutstandingAsOf date, returned as `asOf` -- stored verbatim, not reformatted,
+// since it may be in any format (ISO, DD/MM/YYYY, etc.) and reinterpreting an ambiguous date
+// string would be guessing, not detecting (see `fmtAsOf()` below for the display-side version of
+// this same caution). Previously this 3rd column was parsed off `cols` but never actually returned
+// or stored anywhere -- fixed 2026-12-01, see PROGRESS.md.
 function parseLabelValueRow(cols){
   if(cols.length<2) return null;
   if(cols.length===2){
@@ -265,7 +270,20 @@ function parseLabelValueRow(cols){
   }
   const value = toNum(cols[1]);
   if(isNaN(value) || value<0) return null;
-  return {label: cols[0].trim(), value};
+  const asOf = (cols[2]||'').trim();
+  return asOf ? {label: cols[0].trim(), value, asOf} : {label: cols[0].trim(), value};
+}
+// Formats an OutstandingAsOf date for display. Only reformats when the stored string is
+// unambiguous ISO (YYYY-MM-DD) -- any other format (e.g. a pasted "15/06/2025") is genuinely
+// ambiguous (DD/MM vs MM/DD) to parse safely without guessing, so it's shown back exactly as
+// entered instead.
+function fmtAsOf(s){
+  if(!s) return '';
+  if(/^\d{4}-\d{2}-\d{2}$/.test(s)){
+    const dt = new Date(s+'T00:00:00');
+    if(!isNaN(dt.getTime())) return dt.toLocaleDateString('en-IN', {day:'numeric', month:'short', year:'numeric'});
+  }
+  return s;
 }
 // Single source of truth for actually pushing a row onto a category, used by BOTH the guided
 // "add one item" form and the bulk paste/upload parser below -- so a row added via one path is
@@ -273,11 +291,12 @@ function parseLabelValueRow(cols){
 // Column disambiguation (which pasted cell is Label vs Value) still only makes sense for the
 // paste path, via parseLabelValueRow() above; this function is what happens once label/value are
 // already known, whichever path produced them.
-function addLabelValueRow(cat, rawLabel, rawValue){
+function addLabelValueRow(cat, rawLabel, rawValue, rawAsOf){
   const label = String(rawLabel==null?'':rawLabel).trim();
   const value = toNum(rawValue);
   if(!label || isNaN(value) || value<0) return false;
-  cat.rows.push({label, value});
+  const asOf = String(rawAsOf==null?'':rawAsOf).trim();
+  cat.rows.push(asOf ? {label, value, asOf} : {label, value});
   return true;
 }
 // Handles CSV/TXT (read as text, unchanged) and Excel .xlsx/.xls (converted to the same
@@ -382,7 +401,11 @@ function renderCategoryCard(container, key, cat, isLiability){
     table.innerHTML = `<tr><th>Label</th><th>Value</th><th></th></tr>`;
     cat.rows.forEach((r,idx)=>{
       const tr = document.createElement('tr');
-      tr.innerHTML = `<td><input type="text" data-editlabel="${idx}" value="${escapeHtml(r.label)}"></td><td><input type="number" step="any" min="0" data-editvalue="${idx}" value="${+r.value||0}"></td><td><button class="btn small ghost" data-rm="${idx}" title="Remove this row">✕</button></td>`;
+      // Liabilities rows may carry an optional OutstandingAsOf date (pasted as a 3rd column) --
+      // shown as a small note under the Label input, never for rows without one (not a
+      // placeholder/zero), and never for non-liability categories (that field doesn't exist there).
+      const asOfLine = (isLiability && r.asOf) ? `<div class="helptext" style="margin-top:2px;">as of ${escapeHtml(fmtAsOf(r.asOf))}</div>` : '';
+      tr.innerHTML = `<td><input type="text" data-editlabel="${idx}" value="${escapeHtml(r.label)}">${asOfLine}</td><td><input type="number" step="any" min="0" data-editvalue="${idx}" value="${+r.value||0}"></td><td><button class="btn small ghost" data-rm="${idx}" title="Remove this row">✕</button></td>`;
       table.appendChild(tr);
     });
     el.innerHTML = '';
@@ -444,7 +467,7 @@ function renderCategoryCard(container, key, cat, isLiability){
     let added=0, skipped=0;
     rows.forEach(cols=>{
       const parsed = parseLabelValueRow(cols);
-      if(!parsed || !addLabelValueRow(cat, parsed.label, parsed.value)){ skipped++; return; }
+      if(!parsed || !addLabelValueRow(cat, parsed.label, parsed.value, parsed.asOf)){ skipped++; return; }
       added++;
     });
     saveData(); renderRows(); renderSummary();

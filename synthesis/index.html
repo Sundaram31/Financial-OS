@@ -470,9 +470,33 @@ function renderConcentrationCard(container){
 // everything else in this function (target/monthsLeft computation) is unchanged, since the
 // documented drift was specifically about the SIP formula, not the target/date math. See
 // synthesis/PROGRESS.md's 2026-12-01 entry for the hand-traced verification against Goals itself.
+//
+// Fixed 2026-12-01 (second fix, same day): `target` is now run through `effectiveTarget()`, copied
+// verbatim from goals/index.html (which also needs its own `monthsUntil()` helper, copied verbatim
+// alongside it) -- goals/index.html's own projectGoal() has always done this, but this copy never
+// did, so a goal in "calculate from today's cost" mode (costMode==='inflate', using presentCost +
+// inflationRate instead of a directly-entered targetAmount) was getting target=0 here, understating
+// its real inflation-adjusted target. See synthesis/PROGRESS.md's 2026-12-01 entry for the
+// hand-traced verification against Goals itself.
+function monthsUntil(dateStr){
+  if(!dateStr) return null;
+  const d = new Date(dateStr);
+  const today = new Date();
+  return Math.max(0, Math.round((d-today)/(1000*60*60*24*30.44)));
+}
+function effectiveTarget(goal){
+  if(goal.costMode === 'inflate'){
+    const months = monthsUntil(goal.targetDate);
+    const years = months!==null ? months/12 : 0;
+    const rate = (+goal.inflationRate||0)/100;
+    const presentCost = +goal.presentCost || 0;
+    return presentCost * Math.pow(1+rate, years);
+  }
+  return +goal.targetAmount || 0;
+}
 function projectGoal(goal){
   const currentValue = (goal.investments||[]).reduce((s,r)=>s+(+r.value||0),0);
-  const target = +goal.targetAmount || 0;
+  const target = effectiveTarget(goal);
   const targetDate = goal.targetDate ? new Date(goal.targetDate) : null;
   const today = new Date();
   const monthsLeft = targetDate ? Math.max(0, Math.round((targetDate-today)/(1000*60*60*24*30.44))) : null;
@@ -505,7 +529,10 @@ function renderGoalsCard(container){
     return;
   }
   const goals = goalsData.goals.map(g=>({ g, proj: projectGoal(g) }));
-  const withDate = goals.filter(x=>x.g.targetDate && x.g.targetAmount);
+  // Gated on proj.target>0 (via effectiveTarget()), not raw g.targetAmount, so an inflation-adjusted
+  // goal (costMode==='inflate', no targetAmount entered) is correctly counted once it has a real
+  // computed target -- fixed 2026-12-01, see PROGRESS.md.
+  const withDate = goals.filter(x=>x.g.targetDate && x.proj.target>0);
   const onTrack = withDate.filter(x=>x.proj.onTrack).length;
   const behind = withDate.length - onTrack;
   const totalTagged = goals.reduce((s,x)=>s+x.proj.currentValue,0);
@@ -525,14 +552,14 @@ function renderGoalsCard(container){
     return `<div class="item-row-sub" style="color:${color}; margin-top:2px;">Emergency fund: ${covered.toFixed(1)} of ${months} months covered</div>`;
   }
   const rows = goals.map(({g,proj})=>{
-    const statusTag = (g.targetDate && g.targetAmount)
+    const statusTag = (g.targetDate && proj.target>0)
       ? (proj.onTrack ? `<span class="tag green">On track</span>` : `<span class="tag rust">Behind</span>`)
       : `<span class="tag muted">No target set</span>`;
     return `
       <div class="item-row">
         <div class="item-row-head">
           <div class="item-row-title">${g.name || 'Untitled goal'} ${statusTag}</div>
-          <div class="item-row-figure">${fmtINR(proj.currentValue)} ${g.targetAmount ? `of ${fmtINR(+g.targetAmount)}` : ''}</div>
+          <div class="item-row-figure">${fmtINR(proj.currentValue)} ${proj.target>0 ? `of ${fmtINR(proj.target)}` : ''}</div>
         </div>
         <div class="progress-track"><div class="progress-fill ${g.targetDate ? (proj.onTrack?'ontrack':'behind') : ''}" style="width:${proj.progressPct.toFixed(1)}%;"></div></div>
         <div class="item-row-sub">${g.category||'General'}${g.targetDate ? ` · target ${fmtDate(g.targetDate)}` : ' · no target date set'}</div>
@@ -1211,7 +1238,7 @@ function renderOverview(container){
 
   if(goalsHasData(goalsData)){
     const goals = goalsData.goals.map(g=>({ g, proj: projectGoal(g) }));
-    const withDate = goals.filter(x=>x.g.targetDate && x.g.targetAmount);
+    const withDate = goals.filter(x=>x.g.targetDate && x.proj.target>0);
     const onTrack = withDate.filter(x=>x.proj.onTrack).length;
     tiles.push(`<div class="stat-tile"><div class="stat-label">Goals on track</div><div class="stat-value">${onTrack} / ${withDate.length}</div></div>`);
   } else {
