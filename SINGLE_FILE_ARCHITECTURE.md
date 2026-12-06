@@ -108,3 +108,15 @@ never touching storage keys): `itr`, `pf` (portfolio), `nw` (net worth), `gl` (g
   working lazy-load pattern (`ensureXlsxLoaded`/`ensurePdfJsLoaded`, used for its optional
   Excel/PDF-CAS import) that Loans' simpler unconditional `<script src>` approach doesn't. Port
   Portfolio's existing pattern forward rather than inventing a new one.
+
+  **Decided (2026-12-06, batch 3): lazy-mount for Portfolio and ITRGenie.** Measured, not guessed —
+  actual load-time difference was negligible (~100ms either way; Portfolio's own first-mount cost
+  ~5.6ms, ITRGenie's ~1.5ms), so the load-time framing above does NOT hold up as the real
+  justification. Independent review (2026-12-06) corrected the actual reasoning further: Portfolio's
+  `renderTabBar()` calls `window.addEventListener('resize', ...)` fresh on *every* `render()`, and
+  `render()` reruns on every data edit (~15+ call sites, unchanged from the standalone module) — so
+  lazy-mount isn't "one listener removed entirely for a user who never opens Portfolio," it's "N
+  listeners accumulate once the tab has been opened and edited N times in a session" (each a
+  harmless no-op against now-detached DOM, confirmed, but still worth stating correctly). Lazy-mount
+  was still the right call — it avoids the listener entirely for anyone who never opens that tab at
+  all, which is the common case — just not for the reason originally stated here.

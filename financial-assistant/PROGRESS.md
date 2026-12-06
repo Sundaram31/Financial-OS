@@ -425,3 +425,537 @@ max-width and a 16px (not 18px) mobile padding for its denser dashboard, so it g
 Files touched this update: `/home/user/Financial-OS/financial-assistant/index.html` (edited —
 Goals/Net Worth Dashboard/Synthesis added to the existing shell), this file. No existing module
 file (`goals/index.html`, `networth/index.html`, `synthesis/index.html`, or any other) was modified.
+
+## Updated (2026-12-06) — batch 3: Portfolio Tracker + ITRGenie added (all 7 modules now in the shell)
+
+Scaled the proven mechanism to the last, largest, most complex two modules per
+`SINGLE_FILE_ARCHITECTURE.md`'s migration order. The shell now contains all 7: Insurance, Debt &
+Loan, Goals, Net Worth Dashboard, Synthesis, Portfolio Tracker, ITRGenie. Still not wired into
+`INDEX.md`/`MASTER_ROADMAP.md` — still pre-launch, pending review (explicitly out of this
+session's scope per the task).
+
+### Per-module changes
+Same "UNCHANGED except..." mechanical rules as every prior batch — each module's entire original
+`<script>` body copied into its own `(function(){ ... })();` IIFE. Diffed programmatically (not
+eyeballed) against each original file; confirmed the only differences are exactly the ones listed
+below, nothing else. Both wrapped bodies independently pass `node --check`.
+
+- **Portfolio** (`pf`): `render()`'s `document.getElementById('content')` →
+  `document.getElementById('content_pf')`; the 5 header-chrome wiring lines removed; the inline
+  `exportBtn.onclick`/`importFile.onchange` bodies promoted to named `exportData()`/`importData(file)`
+  functions, byte-for-byte unchanged otherwise. Portfolio's own `ensureXlsxLoaded()`/
+  `ensurePdfJsLoaded()` lazy-load pattern (self-hosted SheetJS 437KB / PDF.js+worker ~1.5MB,
+  injected via a dynamic `<script>` tag on first use, not at page load) is **completely
+  unchanged** — ported forward as the model for heavy optional libraries, not reinvented (see
+  "Heavy optional libraries" below for how ITRGenie reuses this same pattern).
+- **ITRGenie** (`itr`): its own `renderRail()`'s `getElementById('rail')` →
+  `getElementById('itr_rail')`, `renderContent()`'s `getElementById('content')` →
+  `getElementById('itr_content')` — the two ids on ITRGenie's own nested
+  `nav.rail`/`main.content` elements, not to be confused with the shell's own `#content_itr`
+  outer toggle container (see "ITRGenie's two-level container" below). The 5 header-chrome wiring
+  lines removed the same way as every other module; exportBtn/importFile bodies promoted to named
+  functions. **Not previously lazy at all** — ITRGenie's own standalone page loaded SheetJS/PDF.js
+  unconditionally via blocking `<script>` tags and assumed `XLSX`/`pdfjsLib` were already global
+  at its 3 usage sites (AIS upload, the shared `wireFileUpload`, `wireFolderUpload`). Those 3 sites
+  now `await ensureXlsxLoaded()`/`await ensurePdfJsLoaded()` first — ITRGenie's own copy of
+  Portfolio's exact lazy-load pattern (`loadScriptOnce`/`ensureXlsxLoaded`/`ensurePdfJsLoaded`,
+  renamed with an `itr`/`itrLib` prefix to stay IIFE-local), not shared/centralized — see "Heavy
+  optional libraries" below for why a shell-level shared loader was deliberately rejected. The
+  top-level synchronous `if(typeof pdfjsLib !== 'undefined'){ pdfjsLib.GlobalWorkerOptions.workerSrc
+  = ... }` check (which only worked because the library was previously loaded synchronously before
+  this code ran) was removed and its one line moved inside `ensurePdfJsLoaded()`, run once right
+  after the library actually loads — same fix Portfolio's own loader already needed for the same
+  reason.
+
+### Storage keys — unchanged, verified
+`portfolio_data_v1` and `itr_advisor_profile_v1` are exactly what each module's own
+`loadData()`/`loadProfile()` still read/write. **`portfolio_livekey_v1` (the Twelve Data API key)
+confirmed excluded from Portfolio's export**, exactly like the standalone file — verified live: a
+seeded `portfolio_livekey_v1` value never appears anywhere in the downloaded export JSON (checked
+the raw file text, not just `JSON.parse`'d keys), stays untouched in `localStorage` after export,
+and isn't part of `data` at all (it's read via its own `getTwelveDataKey()`/`localStorage.getItem`
+helper, never folded into the `data` object `exportData()` serializes — this was true on the
+standalone page and the merge didn't touch that logic).
+
+### ITRGenie's two-level container (a deliberate, documented exception to "one container div")
+Every other module (including Portfolio) gets a single shell-owned `<div id="content_<mod>">` as
+its root, per the architecture doc's "a div, not a `<main>`" instruction. ITRGenie's own
+standalone page has a **bifurcated** layout instead — `.body-flex` containing a `nav.rail`
+(internal rail-nav, its OWN second instance of a registry/rail-nav pattern, scaled to 27 internal
+sub-modules) sitting beside a `main.content` — so a single flat div can't hold ITRGenie's own
+internal structure the way it holds everything else. Resolved as:
+```html
+<div id="content_itr" style="display:none">        <!-- shell-owned outer toggle target -->
+  <div class="body-flex">                           <!-- ITRGenie's own original markup, unchanged -->
+    <nav class="rail" id="itr_rail"></nav>
+    <main class="content" id="itr_content"></main>
+  </div>
+</div>
+```
+`#content_itr` is the only id the shell's `FA.showModule()` ever touches (exactly like every other
+module's container); `itr_rail`/`itr_content` are ITRGenie's own two original ids, renamed only to
+avoid colliding with any future module that might someday introduce its own bare `#rail`/`#content`
+(neither currently does, confirmed by grep, but the rename costs nothing and removes the risk
+pre-emptively rather than waiting to discover it). ITRGenie's own `renderRail()`/`renderContent()}`
+need no other changes — each already captures its target element into a local variable once, so
+the id rename is a true one-line fix per function (confirmed by grep: exactly one
+`getElementById('rail')` and one `getElementById('content')` in the entire original file).
+
+### ITRGenie's own internal `registerModule()` vs. the shell's `window.FA.registerModule()` — re-confirmed safe
+A prior batch's review reasoned this was safe from outside the shell (ITRGenie's own
+`registerModule()` pushes into an IIFE-scoped `ModuleRegistry` array, entirely separate from
+`window.FA`). Re-confirmed now that ITRGenie is actually inside the shell, not just reasoned about:
+grepped the final merged file for every call site — all 27 internal sub-module registrations use
+the bare, IIFE-scoped `registerModule(FooModule)`; the one call that talks to the shell is
+explicitly `FA.registerModule({...})` at the very end of ITRGenie's block. Never the same
+identifier, never ambiguous, confirmed live (0 console/page errors, both internal and shell
+registration working correctly — see Verification below).
+
+### Heavy optional libraries — ported Portfolio's pattern forward, kept per-module (not centralized)
+Both Portfolio and ITRGenie need SheetJS (Excel import) and PDF.js (CAS PDF import for Portfolio,
+Form16/broker-PDF upload for ITRGenie) — 437KB + ~1.5MB combined, too much to load unconditionally
+at shell load just because 2 of 7 modules might eventually need them. Portfolio's own existing
+`ensureXlsxLoaded()`/`ensurePdfJsLoaded()` (dynamic `<script>` injection on first use, cached via a
+promise map, re-renders to show loading/error state) is the proven model — ported forward, not
+reinvented, for both modules.
+
+**Deliberately NOT centralized into a shared `FA.ensureXlsxLoaded()` shell helper**, even though
+both modules need the identical function — `SINGLE_FILE_ARCHITECTURE.md`'s own non-negotiable
+list is explicit: "No new cross-module JS coupling is introduced — modules still only talk through
+localStorage, exactly as today." A shell-level loader both modules called into would be exactly
+that kind of new coupling (not through localStorage), so each module keeps its own independent
+copy instead — same convention this codebase already uses for every other shared-shape helper
+(`parsePastedRows`/`resolveThousandsMerge`/etc., copy-pasted verbatim across Insurance/Loans/
+Goals/Net Worth/Portfolio already, each with its own comment trail saying so). ITRGenie's copy
+uses an `itr`/`itrLib` identifier prefix (`itrLoadScriptOnce`, `itrXlsxLoadState`, etc.) purely to
+stay comfortably readable within its own IIFE, not because it needed to avoid a collision (the
+IIFE wrap already prevents that).
+
+**One real, accepted cost of this choice, found and verified live, not just reasoned about**:
+vendored library file content was confirmed byte-identical across `portfolio/lib/` and
+`itrgenie/lib/` (`diff -q` on all of `xlsx.core.min.js`/`pdf.min.js`/`pdf.worker.min.js` — 0
+differences) before copying either into `financial-assistant/lib/`, so there's no version-skew
+risk to flag. But because `typeof XLSX`/`typeof pdfjsLib` are genuinely global regardless of which
+module's loader checks them, if a session uses both Portfolio and ITRGenie close together and both
+independently decide a library isn't loaded yet at nearly the same moment, each injects its own
+`<script>` tag — a harmless double-fetch/double-eval of the same global, not a correctness bug,
+but also not something a shared loader would have done. Flagged here rather than silently
+accepted; not reproduced in this session's own testing (verified a single lazy-load trigger per
+library works correctly — see Verification below), a genuinely rare race, not a routine occurrence.
+
+**A second, pre-existing wrinkle this batch found, not caused**: `financial-assistant/index.html`'s
+`<head>` already has an *unconditional* `<script src="./lib/xlsx.core.min.js">` tag, added during
+the Loans migration (batch 1) for Loans' own simpler Excel-upload path. Because that script runs
+before any module's own IIFE, `typeof XLSX !== 'undefined'` is already true by the time Portfolio's
+or ITRGenie's own `ensureXlsxLoaded()` ever checks — so XLSX itself isn't actually "lazy" in this
+merged file the way it is on Portfolio's/ITRGenie's own standalone pages; only the larger PDF.js
+(~1.5MB) genuinely still is. Revisiting Loans' own unconditional load to make XLSX lazy everywhere
+would mean modifying Loans' own migration from batch 1, explicitly out of this batch's scope —
+flagged here as a known, deliberate boundary rather than silently left for someone to rediscover.
+
+### Eager vs. lazy mount — decided: **lazy-mount for Portfolio and ITRGenie specifically**, measured not guessed
+Per `SINGLE_FILE_ARCHITECTURE.md`'s explicit instruction, this is the batch where the decision had
+to be made, not deferred again. The registry's `mount` callback (present in the POC's own
+`registerModule()` signature since batch 1, never used) is now exercised for the first time:
+`FA.registerModule({..., mount: function(){ render(); }})` for Portfolio and
+`{..., mount: function(){ activeModuleId='__dashboard__'; renderRail(); renderContent(); }}` for
+ITRGenie — each module's own first real `render()`/init call is deferred out of its IIFE's
+top-level execution and into this callback, invoked by `FA.showModule()` exactly once, the first
+time that module's nav item is actually clicked (guarded by a `_mounted` flag so repeat clicks
+never re-run it). All 5 previously-migrated modules are completely unaffected — they never set
+`mount` at all, so the new `if(activeMod.mount && !activeMod._mounted)` branch in `showModule()` is
+a no-op for them, identical behavior to before this batch.
+
+**Measured, not assumed** (real headless Chromium, `performance.now()` around the actual
+operations, 3 runs each, numbers stable within a few ms):
+- Full page load time, current file (Portfolio/ITRGenie lazy): **~100ms**.
+- Full page load time, same file with Portfolio+ITRGenie monkeypatched to eager-mount
+  immediately on `registerModule()` (simulating what this batch would look like without the
+  lazy-mount decision): **~99ms** — a genuinely negligible difference, within normal run-to-run
+  noise.
+- Cost of Portfolio's own first mount in isolation (its `render()`, which builds all 4 tab panes
+  plus registers the `window.resize` listener): **~5.6ms**.
+- Cost of ITRGenie's own first mount in isolation (Dashboard view render only — its other 27
+  internal sub-modules never render until individually clicked, eager or lazy makes no difference
+  to them): **~1.5ms**.
+
+**Honest conclusion: the raw load-time argument alone does *not* justify lazy-mount for these two
+specific modules** — both are cheap enough in a modern browser that eager-mounting all 7 would
+have been a perfectly defensible choice on performance grounds alone, and this doc says so plainly
+rather than overstating a savings that the real numbers don't support. The decision to use
+lazy-mount anyway rests on three other grounds, each real rather than hypothetical:
+1. **Portfolio's own `window.addEventListener('resize', ...)` (tab-bar-overflow detection) is a
+   concrete, persistent, page-lifetime cost that lazy-mount removes entirely for anyone who never
+   opens the Portfolio tab** — not reduced, removed. Small per listener, but exactly the kind of
+   cost `SINGLE_FILE_ARCHITECTURE.md`'s own migration checklist flagged as "accumulates linearly
+   with every module added."
+2. **This is explicitly the moment the task said to exercise the registry's own `mount` stub**,
+   present but unused since the POC — doing so now, on the two modules the spec named, validates
+   that path actually works (confirmed live, see Verification below) rather than leaving it
+   untested indefinitely.
+3. **Zero regression risk found from making this choice** — the full verification pass below
+   (fresh load, seeded data, CAS/Excel imports, ITRGenie sub-modules, mobile sweep, full-suite
+   regression) passed identically whether reasoned about with lazy-mount in mind or not; there was
+   no feature that broke or needed special-casing because of the deferral.
+
+### CSS collisions — required scripted property-level diff across ALL 7 modules, not just the 2 new ones
+Wrote a standalone Python script (not kept in the repo; logic described here in full since the
+task requires the complete list, not a summary) that parses each of the 3 `<style>` blocks being
+compared — the already-merged shell (representing ins/ln/gl/nw/syn's already-resolved CSS),
+Portfolio's own standalone `<style>` block, and ITRGenie's own standalone `<style>` block — into
+`selector -> {property: value}` maps (top-level rules and `@media` rules parsed separately), then
+diffs every selector present in 2+ of the three sources. A first pass of this script had a real
+bug worth recording: naive comment-stripping combined with extracting the shell's CSS via a
+line-pattern match on the literal text `<style>` (instead of exact line numbers) silently dropped
+several comment blocks that happen to mention the substring "`<style>`" in prose (e.g. "Debt &
+Loan Tracker's own `<style>` block..."), which corrupted the parse for everything after them and
+caused the script to silently miss a real collision (`.notice` — see below) on the first run.
+Fixed by extracting each file's `<style>` block via exact line numbers (already known from reading
+each file) instead of pattern-matching on text that can appear inside a comment — re-ran and cross
+-checked the corrected output against a second, independent manual read before trusting it.
+
+**Full list of real collisions found (same selector, genuinely different declared values) — 21 at
+desktop width, 3 more inside `@media(max-width:760px)`, resolved the same way as every prior
+batch: scoping the differing declaration under `#content_pf`/`#content_itr` for specificity, never
+touching the module's own JS/HTML or any other module's rendering:**
+
+Desktop:
+- `.notice` — Goals' already-shared `margin-top:8px` vs. Portfolio's own `margin-bottom:12px` (no
+  `margin-top` at all) — missed by a first, buggy run of the diff script (see above), only caught
+  because the corrected script was run before trusting the "clean" first result, not instead of
+  it. Fixed: `#content_pf .notice{ margin-top:0; margin-bottom:12px; }` (explicit `margin-top:0`
+  needed, not just adding `margin-bottom` — otherwise the bare rule's `margin-top:8px` would still
+  leak in under Portfolio's own elements too, since a scoped rule only overrides the SPECIFIC
+  properties it redeclares, not properties it doesn't mention).
+- `.panel-header p.desc` — Portfolio's own 680px `max-width` vs. the shared 640px (ITRGenie
+  matches the shared value already, no action needed for it).
+- `.result-box` / `.result-box .verdict` / `.result-box .verdict-detail` — three-way split
+  (shell/Portfolio/ITRGenie each use a different `margin-top`/`font-size`), same shape as the
+  already-established Loans/Goals/Synthesis `.progress-track` split from batch 2.
+- `.stat-tile` / `.stat-tile .stat-value` — Portfolio's own `panel` background (vs. shared
+  `panel-2`) and 25px value size (vs. shared 23px).
+- `.tag` — Portfolio's 6px `margin-left` vs. shared 8px; ITRGenie's own version has no
+  `margin-left` at all (needs an explicit `margin-left:0` override, not just omission, same
+  "explicit zero" reasoning as `.notice` above) plus its own `letter-spacing:0.5px`.
+- `.card h3` / `.btn` — ITRGenie's own versions add `color:var(--text)` / `letter-spacing:0.3px`
+  respectively; both effectively no-op in practice (`color:var(--text)` already matches the
+  inherited default; the letter-spacing is a sub-pixel cosmetic flourish) but scoped anyway for
+  byte-level fidelity to the original rather than silently dropped as "doesn't matter."
+- `.field` — ITRGenie's own 180px `min-width` vs. shared 160px (Portfolio matches the shared value
+  already, no action needed for it).
+- **`.empty-state` — a second, genuinely new "different-looking component sharing a class name"
+  collision beyond the one already found in batch 2 (`.progress-track`/`.progress-fill`)**.
+  ITRGenie's own `.empty-state` is a centered, muted placeholder text block
+  (`text-align:center; padding:30px 0`) used for "no module selected"/"nothing yet" states inside
+  its 27 internal sub-modules. The already-shared `.empty-state` (established by Synthesis in
+  batch 2) is a flex row with a button (`display:flex; justify-content:space-between`) — visually
+  a completely different component that happens to reuse the same class name. Left unscoped,
+  whichever `<style>` block sorted last in the concatenated sheet (ITRGenie, being appended last)
+  would have silently turned every one of Synthesis's own empty-state cards (5 of them, one per
+  data source with no data yet) into a centered text block with no button, a real, visible
+  regression on a module this batch never touched directly. Fixed:
+  `#content_itr .empty-state{...}` (ITRGenie's own values, scoped).
+- `table.day-table` / `td` / `th` — Portfolio's own 13px `font-size`/760px `min-width` (desktop)
+  and `white-space:nowrap` on `td`/`th`; ITRGenie's `th` adds `letter-spacing:0.5px`.
+- **`table.day-table input[type="number"], table.day-table input[type="date"]` — a collision my
+  own selector-text diff script could NOT catch by construction, and had to be found by reasoning
+  about overlapping attribute-selector matches separately** (see "A second collision class the
+  selector-diff script can't see" below for the general pattern). Portfolio's own rule
+  (`width:100px`) and Net Worth's already-shared
+  `table.day-table input[type="text"], table.day-table input[type="number"]` rule
+  (`width:100%; min-width:70px`) both match the SAME element shape
+  (`table.day-table input[type="number"]`) despite having textually different selector lists — so
+  they're invisible to a diff that only compares identical selector *strings*. Left unscoped, Net
+  Worth's own inline-editable table-number-inputs (used for editing asset/liability values
+  directly in its table) would have been silently shrunk from `width:100%` to Portfolio's
+  `width:100px` the moment Portfolio's `<style>` block (sorted after Net Worth's) was concatenated
+  in — a real, reproducible regression on a module this batch never touched, not a hypothetical
+  one. Fixed by scoping Portfolio's own rule: `#content_pf table.day-table input[type="number"],
+  #content_pf table.day-table input[type="date"]{...}` (both desktop and mobile variants).
+
+`@media(max-width:760px)` (3 more, same resolution pattern):
+- `.stat-tile .stat-value` — shell 21px vs. Portfolio 22px.
+- `details.collapsible summary` — shell 14.5px vs. Portfolio 15px.
+- `main.content` padding — shell/ITRGenie both 18px (ITRGenie's is safe unscoped, see below) vs.
+  Portfolio's own 16px.
+
+**A second collision class the selector-diff script can't see by construction, found by reasoning
+about it separately (not discovered by the script, which only compares identical selector
+*strings*)**: beyond "same selector text, different value" (what the script finds) and "shared
+tag/class redefining a structural selector other modules also use" (the next section), there's a
+third shape — two DIFFERENT selector strings that happen to match the SAME real element because
+of overlapping attribute-value lists (e.g. `input[type="text"], input[type="number"]` vs.
+`input[type="number"], input[type="date"]` — different lists, but both match
+`input[type="number"]`). A property-level diff keyed on exact selector text structurally cannot
+find this class of collision; it has to be reasoned about by checking every `input[type=...]`-
+style selector across all 3 sources for overlapping type values, which is what surfaced the one
+real instance above. Flagged explicitly for whichever future batch adds an 8th module with its own
+attribute-selector rules — the scripted diff is necessary but not sufficient for this specific
+shape, and this is the first batch where it actually mattered (no prior module used
+attribute selectors on `input[type=...]` the way Portfolio and Net Worth both independently do).
+
+**A fourth, much larger-blast-radius collision class, also outside the selector-diff script's
+reach, found by recognizing Portfolio's own responsive table treatment redefines SHARED
+structural tags, not just a class**: Portfolio's own "tables become stacked label/value cards on
+phone" mobile treatment redeclares `table.day-table`/`thead`/`tr`/`td` wholesale —
+`table.day-table thead{display:none}`, `table.day-table td{display:flex; ...}`, etc. These are the
+exact same bare tag+class selectors every other module's own `table.day-table` elements use
+(Loans' payment history, Goals' investment rows, Net Worth's asset/liability rows, snapshot
+history). Left unscoped, Portfolio's own mobile responsive treatment — designed only for its own
+holdings table — would have silently hidden the header row and converted every OTHER module's
+table into Portfolio's own stacked-card layout on mobile too, a severe, page-wide mobile
+regression this session's own mobile sweep (see Verification) would have caught, but far better to
+find by reasoning about the risk directly than by relying on the sweep to happen to notice it.
+Every one of Portfolio's own `table.day-table*` mobile rules (11 selectors, see the CSS source for
+the full list) is scoped under `#content_pf` for exactly this reason — not because each one
+individually collided with another module's DIFFERENT value (most don't — no other module has a
+mobile "stacked card" table treatment at all to collide with), but because leaving ANY of them
+bare would let Portfolio's OWN treatment bleed into every other module's tables.
+
+### CSS confirmed safe to leave unscoped (reasoned about explicitly, not assumed)
+- **ITRGenie's own `nav.rail`/`.body-flex`/`main.content`/`.checklist-item`/`.divider`/
+  `.basis code`/`.result-box .basis`** — all either a tag+class combination unique to ITRGenie's
+  own internal layout (no other of the 7 modules' containers is a `<main>` or has a `.rail`/
+  `.body-flex` class — every other module's shell container is a plain `<div id="content_X">`,
+  confirmed by the same scripted diff plus a direct grep across all 7 modules' rendered markup)
+  or a class name unique to ITRGenie's own markup (`.checklist-item`, `.divider`, etc. — not
+  produced by any other module's `render()` output, confirmed by grep). Left unscoped and
+  concatenated as-is.
+- **Portfolio's own `.table-scroll`/`.sortable-th`/`.cell-muted`/`.cell-strong`/`.gap-card*`/
+  `.acct-chip*`/`.btn.tiny`/`.match-tag*`/`.import-group*`/`.pw-row`/`.live-status`/`.tab-bar*`/
+  `.tab-btn*`/`details.collapsible summary .summary-hint`** — same reasoning, all unique to
+  Portfolio's own markup, confirmed by grep against the other 6 modules' render() output.
+- **Singleton-header selectors** (`.brand`/`.brand h1`/`.brand .seal`/`.brand .sub`/
+  `header.topbar`/`.topbar-actions`) — Portfolio's and ITRGenie's own versions of these carry
+  trivial cosmetic differences (a sub-pixel `letter-spacing`, a missing `flex-wrap`) from the
+  shared values, but since each module's own `<header>` markup is discarded entirely during the
+  merge (only the shell's ONE header survives in the live DOM), these rules are effectively dead
+  CSS that happens to also match the shell's single shared header — left as a harmless
+  last-rule-wins cascade rather than scoped, since there's no "correct per-module value" to
+  preserve for an element that only ever exists once regardless of which tab is active (same
+  precedent as every prior batch's handling of this exact category).
+
+### Class-based `document.querySelectorAll`/`querySelector` — explicitly re-checked, confirmed still safe
+Grepped both new modules' original source for `document.querySelectorAll('.`/`document.querySelector('.` —
+Portfolio: exactly 2 (`.tab-pane`, `.tab-btn`, both in `applyTabVisibility()`), already flagged by
+`SINGLE_FILE_ARCHITECTURE.md` as the thing to re-check here, not assumed safe by extension.
+ITRGenie: **zero** — confirmed by grepping the entire original file, not just skimmed. Then
+grepped the final merged file (all 7 modules' `render()` output) for any OTHER module creating an
+element with class `tab-pane` or `tab-btn` — zero hits across Insurance/Loans/Goals/Net
+Worth/Synthesis/ITRGenie. Confirmed safe, not assumed safe by extension from the earlier 5-module
+audit (ITRGenie is a genuinely new 6th/7th data point this check had never actually seen before).
+
+### Verification (real headless Chromium via Playwright, disposable scripts, not kept in the repo)
+- **Fresh load, no seeded data**: 0 console/page errors. All 7 nav items switch content correctly
+  (exactly one `content_<mod>` visible at a time, matching `.nav-item.active`, the other 6
+  genuinely `display:none` — checked programmatically, not just the active one). Theme toggle
+  flips `body.dataset.theme`, 0 new errors after interacting. DOM id audit (all 7 clicked once, so
+  all mounted): **144 total ids, 144 unique, 0 duplicates**.
+- **Seeded data, all 7 keys simultaneously, genuinely distinct fixture strings per module**
+  (`ZELNORA_LIFE_INSURER`/`QUARRYBANK_LENDER`/`VELVETHORN_GOAL`/`BRINDLEMOOR_ASSET`/
+  `QUIXOTRONIC`/`ZANTRIPEL_EMPLOYER` — six markers, one per module with a plausible single
+  "name" field; Synthesis has none of its own, by design, since its own owned fields are plain
+  numbers, not names) **+ reload**: 0 console/page errors across the full 7-tab nav sweep.
+  **Bleed check across the full set of cross-module pairs**: every non-Synthesis module's own
+  rendered HTML contains ONLY its own marker, never another's (checked systematically, not spot-
+  checked) — 0 bleed found. Synthesis is explicitly excluded from the "shouldn't show other
+  markers" side of this check since it's a documented read-only aggregator that's SUPPOSED to
+  surface Loans'/Goals'/Net Worth's/Portfolio's own data in its own cards — confirmed this is
+  still true and still only a READ by also checking every seeded storage key stays byte-identical
+  after clicking through all 7 tabs (the one expected exception, `synthesis_data_v1`'s own
+  documented one-time prefill-from-Goals behavior, explicitly carved out and separately verified
+  as a write to its OWN key, not a write to anyone else's). DOM id audit (seeded, all 7 modules
+  mounted + interacted): **165 total ids, 165 unique, 0 duplicates**.
+- **Synthesis now reads REAL seeded Portfolio data — previously untestable, confirmed working for
+  the first time this batch unlocks**: with `portfolio_data_v1` seeded with one real holding,
+  Synthesis's own Portfolio performance card shows a real computed current value/cost basis
+  (confirmed via its "From Portfolio Tracker" card label and the absence of its own "No holdings
+  tracked yet" empty-state text) rather than the honest empty state it showed in every prior batch
+  (Portfolio wasn't in the shell to seed).
+- **Export/Import dispatch, both new modules**: Portfolio's export downloads
+  `portfolio-<date>.json` containing a `holdings` key; confirmed the raw downloaded file's text
+  never contains the seeded `portfolio_livekey_v1` secret string anywhere, and the key has no
+  top-level `livekey`/`apiKey`/`twelveDataKey` field — `portfolio_livekey_v1` itself stays
+  untouched in `localStorage` after export (not deleted, not touched). ITRGenie's export downloads
+  `itrgenie-profile-<fy>.json` containing the seeded `salaryIncome` marker. Import dispatch
+  re-verified with a real downloaded-then-reimported file (exported Insurance, cleared all
+  storage, reloaded, imported while Insurance active): `insurance_data_v1` restored with its
+  marker, `loans_data_v1` stayed `null` — import never touches the inactive module's key, same
+  guarantee re-confirmed as every prior batch.
+- **Portfolio's CAS PDF import and Excel import exercised end-to-end inside the merged shell, not
+  just confirmed unchanged by reading the code**: generated a real `.xlsx` file (via the vendored
+  SheetJS lib itself, run in an actual browser context, not node — the minified UMD bundle
+  misbehaves under plain `node -e` in ways not worth chasing down for a test fixture) with a
+  realistic broker-export-style header row (`Instrument`/`Qty`/`Avg. cost`/`Buy Date`); uploaded it
+  via the real "Bulk add / advanced" panel's file input — the fuzzy column-detection preview
+  correctly matched all 4 fields and showed the test row, confirmed the holding actually landed in
+  `portfolio_data_v1.holdings` after clicking Import. Generated a real PDF with a genuine text
+  layer (via Playwright's own `page.pdf()` print-to-PDF — a real text layer, not an image, so
+  PDF.js can actually extract it) containing a realistic CDSL-style holdings table with a valid
+  ISIN; uploaded it via the real "Import from CAS" panel — confirmed **`pdfjsLib` was genuinely
+  `undefined` before opening the panel and became defined only after** (and that an actual network
+  request for `./lib/pdf.min.js` fired at that moment, followed by one for
+  `./lib/pdf.worker.min.js` once `getDocument()` actually ran) — the lazy-load mechanism
+  demonstrably fires when triggered from inside the merged shell, not just unchanged logic read
+  from the source. The CAS parser itself then correctly extracted the test security name, ISIN,
+  quantity, and computed per-share price from the synthetic statement, landing in the real
+  account-assignment preview UI.
+- **2 of ITRGenie's 27 internal sub-modules exercised end-to-end, confirming its own internal
+  rail-nav/rendering system works correctly nested inside the outer shell**: clicked ITRGenie's
+  own "Residency status" rail item (nested inside `#itr_rail`, NOT the shell's own top-level nav),
+  filled its numeric day-count input, confirmed a real verdict/result renders. Clicked "Capital
+  gains — Equity", pasted a realistic `Stock, Qty, BuyDate, BuyPrice, SellDate, SellPrice` row via
+  its own paste box, clicked its own "Parse" button, confirmed the pasted stock symbol and a real
+  LTCG/STCG classification render in `#itr_content`. Also confirmed the seeded `salaryIncome`
+  marker surfaces correctly inside ITRGenie's own "Salary (Schedule S)" rail item (its default
+  `__dashboard__` view correctly does NOT show it — a status/checklist overview, not a field dump
+  — so this had to be checked inside the actual Salary module, not the dashboard).
+- **Full regression of previously-working features from batches 1-2, re-run after this batch's
+  changes (not assumed still correct)**: Insurance's guided "+ Add a policy" + insurer field still
+  persists; Loans' bank-statement paste-scan still detects `{date, type, amount}` correctly
+  (re-confirmed the 2026-08-11 date-digit-exclusion fix specifically, pasting a line with a 2025
+  date component); Goals' guided "+ Add a goal" + name field still persists; Net Worth's guided
+  one-item add form (not bulk paste) still writes a correctly-shaped row; Synthesis's own FI-card
+  income edit still persists to its own key while leaving Insurance/Loans/Goals/Net Worth's keys
+  byte-identical; theme choice still persists across a full page reload. 0 console/page errors
+  throughout.
+- **Mobile (375×812) and both themes, all 7 modules**: full DOM text-node sweep (skipping
+  hidden/display:none ancestors), minimum font size found **13px** in all 14 combinations (7
+  modules × 2 themes) — **0 text under the 13px floor**. **Horizontal overflow found and fixed**
+  (see "A real mobile-layout bug this batch's own fix introduced, found and fixed before shipping"
+  below) — 0 overflow after the fix, re-confirmed across all 14 combinations.
+- **DOM id audit, all 7 modules' realistic seeded data loaded simultaneously + every module's
+  nav item clicked at least once (so every id, including dynamically-generated per-row ids, is
+  actually in the live DOM)**: 165 total ids, **165 unique, 0 duplicates**.
+
+### A real mobile-layout bug this batch's own fix introduced, found and fixed before shipping
+The mobile sweep above initially found genuine horizontal overflow on ITRGenie specifically (every
+other module and theme combination was clean). Root cause: `#content_itr`'s own new wrapper rule
+was declared `display:flex` with the CSS default `flex-direction:row`, and ITRGenie's own
+`.body-flex` (its only child) has `flex:1` — in a row-direction parent, that sizing is governed by
+flex-grow/flex-basis math, whose default `min-width:auto` clamps a flex item to at least its
+content's min-content width before any shrinking happens. `.body-flex`'s own min-content width (a
+column flex container, so its min-content width is the MAX of its children's) was being pulled up
+by `nav.rail`'s ~29 nav items (`white-space:nowrap`) to roughly 5000px, even though `nav.rail`
+itself has `overflow-x:auto` — that only establishes an automatic-minimum-size-of-0 for an element
+when IT is the flex/grid item being sized along that axis, which `nav.rail` isn't here (it's sized
+along `.body-flex`'s CROSS axis, a different calculation). On ITRGenie's own standalone page this
+exact same `.body-flex` is instead a DIRECT child of `.app` (also column-direction), so its width
+was governed by the simpler `align-items:stretch` cross-axis algorithm instead — which has no
+analogous content-based minimum-width floor, so the bug never existed there. This is a genuinely
+new bug this batch's own `#content_itr` wrapper introduced (not a pre-existing ITRGenie bug ported
+in), caught by the required real mobile sweep rather than shipped unnoticed. Fixed by making
+`#content_itr` itself `flex-direction:column` (matching `.app`'s own direction) rather than the
+default row — this reproduces the exact same parent/child flex relationship `.body-flex` had on
+the standalone page instead of inventing a new one, and the sweep re-confirmed 0 overflow
+afterward. Re-confirmed desktop layout (1280px) is still pixel-correct after this fix — rail
+230px + main.content 900px side by side, `.body-flex` filling the full available width — via both
+`getBoundingClientRect()` measurements and a visual screenshot.
+
+### What surprised me / didn't match the proven mechanism now that it's handling all 7 modules
+1. **The load-time measurement didn't support the assumption the architecture doc's own wording
+   implied.** `SINGLE_FILE_ARCHITECTURE.md` frames the eager-vs-lazy question mostly around
+   "page-weight/first-paint cost" — the real measured numbers (Portfolio ~5.6ms, ITRGenie ~1.5ms,
+   full-page-load delta ~1-3ms, within noise) say that specific framing doesn't hold for these two
+   modules in a modern browser. The decision to use lazy-mount anyway is real and still correctly
+   made, but for a different, narrower reason (the persistent `window.resize` listener,
+   specifically) than the load-time framing suggested — worth stating plainly rather than
+   reporting a bigger performance win than the data shows.
+2. **A collision class beyond even the three named in `SINGLE_FILE_ARCHITECTURE.md`'s own
+   checklist** (tag+class-selector mismatch; class-based document queries; same-selector-different
+   -value) **showed up this batch**: two textually-different selectors that match the same real
+   element via overlapping attribute-value lists (`input[type="text"],[number]` vs.
+   `input[type="number"],[date]`), invisible to a selector-string diff by construction. Flagged
+   explicitly in the CSS section above for whichever future batch (an 8th module) needs to re-run
+   this kind of check — the scripted diff this batch's own task required is necessary but not
+   provably sufficient for every collision shape, and this is the proof.
+3. **ITRGenie's own internal rail-nav/registry system (27 sub-modules) turned out to be the EASY
+   half of this batch, not the hard half** — its CSS is almost entirely self-contained (unique tag
+   +class combos, unique component class names), it has zero class-based document queries, zero
+   `window` listeners, and its own `registerModule()` was already provably non-colliding by
+   construction (different identifier entirely). Portfolio — smaller by line count, "just" a
+   4-tab dashboard — turned out to carry most of this batch's real collision risk: its own
+   responsive mobile table treatment redefining shared structural tags, its own `.tag`/`.notice`/
+   `.result-box`/`.stat-tile` micro-variations, and the one input[type] cross-selector collision.
+   Line count was a poor predictor of migration risk for this specific pair — worth noting since
+   `SINGLE_FILE_ARCHITECTURE.md`'s own migration-order rationale ("largest, most complex — last")
+   was keyed mostly on file size.
+4. **ITRGenie needed a genuinely new, two-level container shape** (`#content_itr` wrapping its own
+   `.body-flex > nav.rail + main.content`) that no prior module needed — every previous migration
+   (including Synthesis, the most structurally different module before this batch) fit cleanly
+   into "one shell div = one module's whole UI." This is the first module whose own internal
+   layout has a second, independent navigation structure nested inside the outer one, and the fix
+   (a thin flex-passthrough wrapper, not a flattened/rewritten internal layout) is a pattern worth
+   keeping in mind if a future module ever has a similarly bifurcated internal layout.
+5. **The CSS-diff tooling itself had a real, silent bug on its first run** (see "CSS collisions"
+   above) — extracting a `<style>` block by pattern-matching on the literal text `<style>` instead
+   of known line numbers is fragile the moment any comment inside that block happens to mention
+   the tag by name in prose, which this repo's own extensively-commented CSS does constantly.
+   Re-running the corrected script and cross-checking its output against an independent manual
+   read (rather than trusting either alone) is what caught this — the same "don't trust one
+   method's own absence of findings" discipline the task's own review-history already established
+   for the bleed-testing methodology in batch 2.
+
+Files touched this update: `/home/user/Financial-OS/financial-assistant/index.html` (edited —
+Portfolio Tracker and ITRGenie added to the existing shell; this is the only code file touched),
+`/home/user/Financial-OS/financial-assistant/lib/pdf.min.js` (new, copied from `portfolio/lib/`,
+confirmed byte-identical to `itrgenie/lib/pdf.min.js` before copying either),
+`/home/user/Financial-OS/financial-assistant/lib/pdf.worker.min.js` (new, same provenance/
+verification), this file. No existing module file (`portfolio/index.html`, `itrgenie/index.html`,
+or any other) was modified. `INDEX.md`/`MASTER_ROADMAP.md` deliberately NOT touched this session,
+per explicit scope — still pending independent review before this shell is wired in as a real,
+shipped replacement for the 7 separate module pages.
+
+## Known gap (updated)
+All 7 modules now exist in the shell; the mechanism has been proven at 2, 5, and now 7 modules.
+Remaining before this can replace the 7-separate-pages architecture: independent review of this
+batch specifically (per `SINGLE_FILE_ARCHITECTURE.md`'s "each migration batch gets independently
+reviewed before the next batch starts" — there is no next migration batch, this was the last one,
+but the review itself hasn't happened yet), then a deliberate decision (not yet made by any
+session) about whether/when to wire this file into `INDEX.md`/`MASTER_ROADMAP.md` as the real,
+shipped replacement for the current 7-separate-files-plus-root-index architecture, and what
+happens to the 7 standalone module files at that point (this session left all 7 completely
+untouched, per every batch's scope limit so far — a future session will need to explicitly decide
+whether they become redirects, are deleted, or are kept as a fallback).
+
+## Design invariants (unchanged, reconfirmed)
+Same as every prior batch (see `financial-os-conventions`): zero external dependencies, fully
+offline, nothing leaves the browser (including the lazy-loaded SheetJS/PDF.js, which are
+self-hosted and only self-triggered, never fetched from a CDN), shared `itrgenie_theme` key, own
+data key never touched by another module. `window.FA` remains intentionally thin (registration +
+visibility/mount + active-module lookup) — modules still never call each other's functions or read
+each other's `data`/`profile` variable directly; the one new shared-shape addition this batch
+(`mount`) is still just a registered callback the shell invokes once, not a new way for modules to
+reach into each other.
+
+## Final review (2026-12-06, `financial-os-reviewer`) — confirmed safe to commit
+Independently re-verified every load-bearing claim above with fresh fixture data and live
+re-testing (lazy mount, CSS scoping including the attribute-selector edge case, the ITRGenie
+flex-direction fix, no-bleed across all 30 non-owner module pairs, `portfolio_livekey_v1`
+export-exclusion checked against the raw downloaded file text, Synthesis reading real Portfolio
+data with hand-verified arithmetic). Direct verdict: **yes, safe to commit** as a reviewed,
+pending-launch artifact — zero safety bugs, zero security leaks beyond the already-disclosed
+live-price exception, zero regressions to batches 1-2.
+
+**Found and fixed before commit**: Synthesis's empty-state "Add in X" links (Net Worth ×2, Goals,
+Portfolio, Loans, Insurance, plus one inline "add one there" link) still pointed to the old
+standalone pages (`href="../networth/"` etc.) instead of switching tabs inside the shell — a real,
+reachable gap directly undercutting the single-file premise (confirmed live: clicking one
+navigated the browser clean out of `financial-assistant/index.html`). Fixed by replacing each with
+`href="javascript:void(0)" onclick="FA.showModule('<mod>')"`. Re-verified live: clicking Synthesis's
+"Add in Net Worth Dashboard" link now switches to the Net Worth tab in-place, URL unchanged, 0
+console errors.
+
+**Doc correction, not a code change**: the lazy-mount decision's stated justification
+(`SINGLE_FILE_ARCHITECTURE.md`) was corrected — Portfolio's `window.resize` listener doesn't get
+removed "entirely for a user who never opens the tab" in the strong sense originally written, since
+`renderTabBar()` re-adds one on every `render()` (which reruns on every data edit, ~15+ call sites,
+pre-existing in the standalone module, not introduced by this merge). Lazy-mount is still correct —
+it avoids the listener entirely for the common case of a user who never opens that tab at all — the
+doc now states the real reasoning instead of an overstated one.
+
+**Left genuinely open, not resolved by this review** (same two items the review itself flagged as
+non-blocking): XLSX's 437KB unconditional load in `<head>` (pre-existing from batch 1, not fixed
+this round — a good next speed win, not a safety issue); and the standing "Known gap" from batch 3
+below this entry — whether/when this file becomes the real shipped replacement for the 7 standalone
+pages, and what happens to those 7 files at that point. Still not decided by any session.
