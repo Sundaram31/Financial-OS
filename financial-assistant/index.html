@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Financial Assistant — Financial OS</title>
+<style>
+  /* ===== Shared design-system tokens (ONE copy — byte-identical across every module,
+     diffed before this merge, see financial-assistant/PROGRESS.md) ===== */
+  :root{
+    --bg:#0B0E11; --panel:#12161B; --panel-2:#171C22; --line:#242A31;
+    --text:#E8E6E0; --muted:#9BA0A8; --gold:#C9A227; --gold-dim:#8f7419;
+    --green:#4A9B6E; --rust:#CE6C53;
+    --mono: 'IBM Plex Mono', 'Courier New', monospace;
+    --serif: 'Source Serif 4', Georgia, serif;
+  }
+  body[data-theme="light"]{
+    --bg:#F7F5F0; --panel:#FFFFFF; --panel-2:#F1EEE7; --line:#DCD7CC;
+    --text:#242220; --muted:#6B6660; --gold:#96741A; --gold-dim:#7a5f15;
+    --green:#2F7A50; --rust:#9B3F2A;
+  }
+
+  /* ===== Insurance Tracker's own <style> block (concatenated as-is, token block above
+     already removed — see financial-assistant/PROGRESS.md for the dedupe rationale) ===== */
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{ background:var(--bg); color:var(--text); font-family:var(--mono); font-size:15.5px; line-height:1.6; min-height:100vh; }
+  a{color:var(--gold);}
+  .app{ display:flex; min-height:100vh; flex-direction:column; }
+  header.topbar{ display:flex; align-items:center; justify-content:space-between; padding:14px 20px; border-bottom:1px solid var(--line); background:var(--panel); flex-wrap:wrap; gap:10px; }
+  .brand{ display:flex; align-items:center; gap:10px; }
+  .brand .seal{ width:28px; height:28px; border:1.5px solid var(--gold); border-radius:50%; display:flex; align-items:center; justify-content:center; font-family:var(--serif); font-size:13px; color:var(--gold); font-weight:600; }
+  .brand h1{ font-family:var(--serif); font-size:17px; font-weight:600; }
+  .brand .sub{ font-size:13px; color:var(--muted); }
+  .topbar-actions{ display:flex; gap:8px; flex-wrap:wrap; }
+  main.content{ flex:1; overflow-y:auto; padding:26px 32px; max-width:900px; margin:0 auto; width:100%; }
+  .panel-header{ margin-bottom:22px; }
+  .panel-header .eyebrow{ font-size:13px; color:var(--gold); text-transform:uppercase; letter-spacing:1.5px; margin-bottom:4px;}
+  .panel-header h2{ font-family:var(--serif); font-size:24px; font-weight:600; }
+  .panel-header p.desc{ color:var(--muted); font-size:14px; margin-top:6px; max-width:640px; }
+  .card{ background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:18px 20px; margin-bottom:16px; }
+  .card h3{ font-family:var(--serif); font-size:16px; margin-bottom:12px; }
+  .field-row{ display:flex; gap:14px; flex-wrap:wrap; margin-bottom:12px; }
+  .field{ flex:1; min-width:160px; }
+  .field label{ display:block; font-size:13px; color:var(--muted); margin-bottom:5px; text-transform:uppercase; letter-spacing:0.6px;}
+  .field input, .field select, textarea{ width:100%; background:var(--bg); border:1px solid var(--line); color:var(--text); padding:8px 10px; border-radius:4px; font-family:var(--mono); font-size:14px; }
+  .field input:focus, textarea:focus{ outline:none; border-color:var(--gold-dim); }
+  .btn{ background:transparent; border:1px solid var(--gold-dim); color:var(--gold); padding:8px 16px; border-radius:4px; font-family:var(--mono); font-size:13px; cursor:pointer; }
+  .btn:hover{ background:rgba(201,162,39,0.08); border-color:var(--gold); }
+  .btn.primary{ background:var(--gold); color:#141414; font-weight:600; border-color:var(--gold); }
+  .btn.primary:hover{ background:#dab63a; }
+  .btn.ghost{ border-color:var(--line); color:var(--muted); }
+  .btn.small{ padding:5px 10px; font-size:13px; }
+  table.day-table{ width:100%; border-collapse:collapse; margin-top:8px; font-size:13.5px; }
+  table.day-table th{ text-align:left; color:var(--muted); font-weight:500; font-size:13px; text-transform:uppercase; padding:6px 8px; border-bottom:1px solid var(--line); }
+  table.day-table td{ padding:7px 8px; border-bottom:1px solid var(--line); }
+  table.day-table tr:last-child td{ border-bottom:none; }
+  .result-box{ border:1px solid var(--gold-dim); border-radius:6px; padding:18px 20px; background:linear-gradient(180deg, rgba(201,162,39,0.05), transparent); margin-top:12px; }
+  .result-box .verdict{ font-family:var(--serif); font-size:19px; color:var(--gold); margin-bottom:4px; }
+  .result-box .verdict-detail{ font-size:13px; color:var(--muted); }
+  .helptext{ font-size:13px; color:var(--muted); margin-top:4px; }
+  .tag{ display:inline-block; font-size:13px; padding:2px 8px; border-radius:10px; text-transform:uppercase; font-weight:600; margin-left:8px; }
+  .tag.green{ background:rgba(74,155,110,0.15); color:var(--green); }
+  .tag.rust{ background:rgba(181,83,60,0.15); color:var(--rust); }
+  .tag.gold{ background:rgba(201,162,39,0.15); color:var(--gold); }
+  .policy-card{ border-left:3px solid var(--line); }
+  .policy-card.flagged{ border-left:3px solid var(--rust); }
+  ::-webkit-scrollbar{ width:8px; height:8px; }
+  ::-webkit-scrollbar-thumb{ background:var(--line); border-radius:4px; }
+  @media (max-width:760px){ main.content{ padding:18px; } }
+
+  /* ===== Debt & Loan Tracker's own <style> block (concatenated as-is; shared token block
+     and the rules byte-identical to Insurance's above are necessarily duplicated here —
+     confirmed harmless, see financial-assistant/PROGRESS.md's diff note. Only its two
+     genuinely module-specific rules below are new.) ===== */
+  .progress-track{ height:14px; background:var(--bg); border:1px solid var(--line); border-radius:7px; overflow:hidden; margin:10px 0; }
+  .progress-fill{ height:100%; background:var(--green); }
+
+  /* ===== Shell-only CSS: top-level nav rail + the two module containers the shell owns ===== */
+  .nav-rail{ display:flex; gap:8px; flex-wrap:wrap; padding:14px 32px 0; max-width:900px; margin:0 auto; width:100%; }
+  .nav-item{ background:transparent; border:1px solid var(--line); color:var(--muted); padding:8px 16px; border-radius:4px; font-family:var(--mono); font-size:13px; cursor:pointer; letter-spacing:0.4px; }
+  .nav-item:hover{ border-color:var(--gold-dim); color:var(--text); }
+  .nav-item.active{ background:var(--gold); color:#141414; font-weight:600; border-color:var(--gold); }
+  /* Each module's own render() targets a <div id="content_<mod>"> (the spec requires a div,
+     not a <main>) as its root content container — reproduce main.content's own sizing here
+     so each module looks identical to its standalone page. Only one is ever visible; the
+     other is display:none (set inline, toggled by FA.showModule()). */
+  #content_ins, #content_ln{ flex:1; overflow-y:auto; padding:26px 32px; max-width:900px; margin:0 auto; width:100%; }
+  @media (max-width:760px){
+    .nav-rail{ padding:14px 18px 0; }
+    #content_ins, #content_ln{ padding:18px; }
+  }
+</style>
+<!-- Vendored SheetJS (xlsx.core.min.js), self-hosted under this module's own lib/ folder
+     (copied from loans/lib/, not referenced cross-module) -- lets Debt & Loan's Excel
+     (.xlsx/.xls) statement upload keep working unchanged inside this shell. -->
+<script src="./lib/xlsx.core.min.js"></script>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="seal">FA</div>
+      <div>
+        <h1>Financial Assistant</h1>
+        <div class="sub">Financial OS · single-file proof of concept — Insurance + Debt &amp; Loan</div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <a class="btn small ghost" href="../">← Financial OS</a>
+      <button class="btn small ghost" id="themeToggleBtn">☀ Light mode</button>
+      <button class="btn small ghost" id="exportBtn">Export</button>
+      <button class="btn small ghost" id="importBtn">Import</button>
+      <input type="file" id="importFile" accept="application/json" style="display:none">
+    </div>
+  </header>
+  <nav class="nav-rail">
+    <button class="nav-item" data-nav="ins">Insurance Tracker</button>
+    <button class="nav-item" data-nav="ln">Debt &amp; Loan Tracker</button>
+  </nav>
+  <div id="content_ins"></div>
+  <div id="content_ln" style="display:none"></div>
+</div>
+
+<script>
+// ===== Shell: module registry + single nav/content-switch mechanism =====
+window.FA = (function(){
+  const modules = {};
+  let activeId = null;
+  function registerModule(mod){
+    modules[mod.id] = mod;
+    if(activeId === null) activeId = mod.id;
+  }
+  function showModule(id){
+    if(!modules[id]) return;
+    activeId = id;
+    Object.keys(modules).forEach(function(mid){
+      const el = document.getElementById(modules[mid].containerId);
+      if(el) el.style.display = (mid === id) ? '' : 'none';
+      const navBtn = document.querySelector('[data-nav="' + mid + '"]');
+      if(navBtn) navBtn.classList.toggle('active', mid === id);
+    });
+  }
+  function getActive(){ return modules[activeId]; }
+  return { registerModule: registerModule, showModule: showModule, getActive: getActive, modules: modules };
+})();
+</script>
+
+<!-- ===== Insurance Tracker — entire original <script> body, wrapped in its own IIFE.
+     UNCHANGED internally except: (a) render()'s getElementById('content') ->
+     getElementById('content_ins'); (b) the 5 header-chrome wiring lines removed
+     (themeToggleBtn/exportBtn/importBtn/importFile onclick wiring + the applyTheme(...)
+     init call — the shell now owns these once, globally); (c) the removed exportBtn/
+     importFile wiring bodies kept as named functions (exportData/importData), registered
+     with the shell via FA.registerModule() at the end so the shell's single Export/Import
+     buttons can dispatch to this module when it's the active one. See
+     financial-assistant/PROGRESS.md. -->
+<script>
+(function(){
+const STORAGE_KEY = 'insurance_data_v1';
+function loadData(){
+  try{ const raw = localStorage.getItem(STORAGE_KEY); return raw ? JSON.parse(raw) : {policies:[], annualIncome:'', dependents:'', existingLoans:''}; }
+  catch(e){ return {policies:[], annualIncome:'', dependents:'', existingLoans:''}; }
+}
+let data = loadData();
+function saveData(){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }catch(e){} }
+function newId(){ return 'ins_' + Date.now() + '_' + Math.floor(Math.random()*1000); }
+
+// Mis-selling / mismatch checks -- the actual point of this module, not just a list.
+// Each check is a plain-language rule, not a black-box score, so the reasoning is visible.
+function evaluatePolicy(p, ctx){
+  const flags = [];
+  const type = p.type;
+  if(type === 'ULIP' || type === 'Endowment'){
+    flags.push({level:'gold', text:'Investment-linked insurance (ULIP/Endowment) bundles insurance and investment together — both usually done worse than buying them separately (a cheap term plan + a low-cost index fund). Worth checking the actual returns you\'re getting against a plain equity fund over the same period before assuming this was a good product.'});
+  }
+  if(type === 'Term Life'){
+    const income = +ctx.annualIncome || 0;
+    const cover = +p.coverAmount || 0;
+    if(income>0 && cover>0 && cover < income*10){
+      flags.push({level:'rust', text:`Cover (₹${cover.toLocaleString('en-IN')}) is less than 10x annual income (₹${income.toLocaleString('en-IN')}) — the usual rule-of-thumb floor for a primary earner with dependents. Worth reviewing whether this was sized to your actual needs or to a round-number premium the agent found convenient.`});
+    }
+  }
+  if(p.hasRiders === 'unsure'){
+    flags.push({level:'gold', text:'Not sure what riders are attached — riders quietly add cost and sometimes duplicate cover you already have elsewhere (e.g. accidental death rider when you already have adequate term cover). Worth pulling the actual policy document to check.'});
+  }
+  if(p.commissionAware === 'no'){
+    flags.push({level:'gold', text:'Not sure how the agent/advisor was compensated on this — commission-driven products (especially ULIPs/endowment) often correlate with recommendations that suit the seller\'s incentive more than your needs. Doesn\'t mean this policy is wrong, just worth knowing.'});
+  }
+  return flags;
+}
+
+function parsePastedRows(text){
+  return text.split('\n').map(l=>l.trim()).filter(l=>l.length>0)
+    .map(line=>{ const sep = line.includes('\t') ? '\t' : ','; return line.split(sep).map(c=>c.trim()); });
+}
+function wireFileUpload(fileInputEl, textareaEl, parseBtnEl){
+  fileInputEl.onchange = (e)=>{
+    const file = e.target.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev)=>{ textareaEl.value = ev.target.result; parseBtnEl.click(); fileInputEl.value=''; };
+    reader.readAsText(file);
+  };
+}
+
+function render(){
+  const content = document.getElementById('content_ins');
+  content.innerHTML = '';
+
+  const header = document.createElement('div');
+  header.className = 'panel-header';
+  header.innerHTML = `
+    <div class="eyebrow">Financial OS · checks coverage adequacy and common mis-selling patterns, not just a policy list</div>
+    <h2>Insurance Tracker</h2>
+    <p class="desc">Every policy gets checked against the patterns that most commonly cost people money: cover sized wrong, ULIPs sold as investments, riders nobody explained, commission-driven recommendations.</p>
+  `;
+  content.appendChild(header);
+
+  const ctxCard = document.createElement('div');
+  ctxCard.className = 'card';
+  ctxCard.innerHTML = `
+    <h3>Context — needed to judge if cover is adequate</h3>
+    <div class="field-row">
+      <div class="field"><label>Annual income (₹)</label><input id="ctx_income" type="number" value="${data.annualIncome}"></div>
+      <div class="field"><label>Dependents (count)</label><input id="ctx_dep" type="number" value="${data.dependents}"></div>
+      <div class="field"><label>Outstanding loans (₹, total)</label><input id="ctx_loans" type="number" value="${data.existingLoans}"></div>
+    </div>
+  `;
+  content.appendChild(ctxCard);
+  ['ctx_income','ctx_dep','ctx_loans'].forEach(id=>{
+    ctxCard.querySelector('#'+id).onchange = (e)=>{
+      const map = {ctx_income:'annualIncome', ctx_dep:'dependents', ctx_loans:'existingLoans'};
+      data[map[id]] = e.target.value; saveData(); render();
+    };
+  });
+
+  const addCard = document.createElement('div');
+  addCard.className = 'card';
+  addCard.innerHTML = `<button class="btn primary" id="add_policy_btn">+ Add a policy</button>`;
+  content.appendChild(addCard);
+  addCard.querySelector('#add_policy_btn').onclick = ()=>{
+    data.policies.push({id:newId(), type:'Term Life', insurer:'', premium:'', coverAmount:'', hasRiders:'unsure', commissionAware:'no', notes:''});
+    saveData(); render();
+  };
+
+  if(data.policies.length===0){
+    const empty = document.createElement('div');
+    empty.className = 'card';
+    empty.innerHTML = `<div class="helptext">No policies added yet.</div>`;
+    content.appendChild(empty);
+  }
+
+  data.policies.forEach((p)=>{
+    const flags = evaluatePolicy(p, data);
+    const card = document.createElement('div');
+    card.className = 'card policy-card' + (flags.some(f=>f.level==='rust')?' flagged':'');
+    card.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+        <h3>${p.insurer || 'Unnamed insurer'} — ${p.type}${flags.length>0 ? `<span class="tag ${flags.some(f=>f.level==='rust')?'rust':'gold'}">${flags.length} flag${flags.length>1?'s':''}</span>` : `<span class="tag green">No flags</span>`}</h3>
+        <button class="btn small ghost" data-del="${p.id}">✕</button>
+      </div>
+      <div class="field-row">
+        <div class="field"><label>Type</label>
+          <select data-f="type" data-id="${p.id}">
+            ${['Term Life','ULIP','Endowment','Health','Critical Illness','Vehicle','Home','Other'].map(t=>`<option value="${t}" ${p.type===t?'selected':''}>${t}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field"><label>Insurer</label><input data-f="insurer" data-id="${p.id}" value="${p.insurer}"></div>
+      </div>
+      <div class="field-row">
+        <div class="field"><label>Annual premium (₹)</label><input data-f="premium" data-id="${p.id}" type="number" value="${p.premium}"></div>
+        <div class="field"><label>Cover / sum assured (₹)</label><input data-f="coverAmount" data-id="${p.id}" type="number" value="${p.coverAmount}"></div>
+      </div>
+      <div class="field-row">
+        <div class="field"><label>Know what riders are attached?</label>
+          <select data-f="hasRiders" data-id="${p.id}">
+            <option value="yes" ${p.hasRiders==='yes'?'selected':''}>Yes, checked</option>
+            <option value="none" ${p.hasRiders==='none'?'selected':''}>No riders</option>
+            <option value="unsure" ${p.hasRiders==='unsure'?'selected':''}>Not sure</option>
+          </select>
+        </div>
+        <div class="field"><label>Know how the agent was paid?</label>
+          <select data-f="commissionAware" data-id="${p.id}">
+            <option value="yes" ${p.commissionAware==='yes'?'selected':''}>Yes</option>
+            <option value="no" ${p.commissionAware==='no'?'selected':''}>No / not sure</option>
+          </select>
+        </div>
+      </div>
+      <div id="flags_${p.id}"></div>
+    `;
+    content.appendChild(card);
+
+    card.querySelectorAll('[data-f]').forEach(el=>{
+      el.onchange = (e)=>{
+        const pol = data.policies.find(x=>x.id===e.target.dataset.id);
+        pol[e.target.dataset.f] = e.target.value;
+        saveData(); render();
+      };
+    });
+    card.querySelector('[data-del]').onclick = ()=>{
+      data.policies = data.policies.filter(x=>x.id!==p.id);
+      saveData(); render();
+    };
+
+    const flagsEl = card.querySelector(`#flags_${p.id}`);
+    if(flags.length>0){
+      flagsEl.innerHTML = flags.map(f=>`<div class="result-box" style="border-color:${f.level==='rust'?'var(--rust)':'var(--gold)'}; margin-top:10px;"><div class="verdict-detail" style="color:var(--text);">${f.text}</div></div>`).join('');
+    }
+  });
+
+  // Overall coverage summary
+  const totalTermCover = data.policies.filter(p=>p.type==='Term Life').reduce((s,p)=>s+(+p.coverAmount||0),0);
+  const income = +data.annualIncome||0;
+  if(data.policies.length>0){
+    const summaryCard = document.createElement('div');
+    summaryCard.className = 'card';
+    summaryCard.innerHTML = `
+      <h3>Coverage summary</h3>
+      <p class="helptext">Total term life cover: ₹${totalTermCover.toLocaleString('en-IN')}${income>0 ? ` (${(totalTermCover/income).toFixed(1)}x annual income)` : ''}</p>
+      ${income>0 && totalTermCover < income*10 ? `<p class="helptext" style="color:var(--rust);">Below the usual 10x-income floor for a primary earner — worth a deliberate decision, not a default gap.</p>` : ''}
+    `;
+    content.appendChild(summaryCard);
+  }
+}
+
+const THEME_KEY = 'itrgenie_theme';
+function applyTheme(theme){
+  document.body.dataset.theme = theme;
+  document.getElementById('themeToggleBtn').textContent = theme==='light' ? '● Dark mode' : '☀ Light mode';
+  try{ localStorage.setItem(THEME_KEY, theme); }catch(e){}
+}
+
+function exportData(){
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `insurance-${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+function importData(file){
+  const reader = new FileReader();
+  reader.onload = (ev)=>{
+    try{ data = JSON.parse(ev.target.result); saveData(); render(); }
+    catch(err){ alert('Could not read that file — not valid JSON.'); }
+  };
+  reader.readAsText(file);
+}
+
+render();
+
+FA.registerModule({
+  id: 'ins',
+  label: 'Insurance Tracker',
+  containerId: 'content_ins',
+  exportFn: exportData,
+  importFn: importData
+});
+})();
+</script>
+
+<!-- ===== Debt & Loan Tracker — entire original <script> body, wrapped in its own IIFE.
+     Same UNCHANGED-except rules as Insurance above: render()'s getElementById('content') ->
+     getElementById('content_ln'); the 5 header-chrome wiring lines removed; exportBtn/
+     importFile handler bodies kept as named functions, registered with the shell via
+     FA.registerModule(). See financial-assistant/PROGRESS.md. -->
+<script>
+(function(){
+const STORAGE_KEY = 'loans_data_v1';
+function loadData(){
+  try{ const raw = localStorage.getItem(STORAGE_KEY); return raw ? JSON.parse(raw) : {loans:[]}; }
+  catch(e){ return {loans:[]}; }
+}
+let data = loadData();
+function saveData(){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }catch(e){} }
+function newId(){ return 'loan_' + Date.now() + '_' + Math.floor(Math.random()*1000); }
+let expandedId = null;
+// 2026-08-13: read back into the next render() rather than written directly onto the DOM node
+// right after saveData()/render() -- render() replaces the WHOLE #content_ln subtree on every
+// call (see render() below), so the importCard element captured by this handler's closure is
+// already detached by the time it runs; setting .textContent on it silently sets text nobody
+// ever sees. Same root cause and same fix pattern as portfolio/index.html's
+// bulkAddFeedbackMsg (2026-08-09).
+// Keyed by loan id (not a single flat string) -- an independent review found a flat variable lets
+// one loan's scan result bleed into a DIFFERENT loan's import panel just from switching which loan
+// card is expanded, with no new scan ever run for the one now showing the message.
+let loanImportFeedbackMsg = {};
+
+// Bank-statement classifier -- validated 98.7% accurate against ground truth on a real
+// 394-transaction account (see project notes). Deliberately uses ONLY the transaction
+// description text, not any bank-provided category column, since most real statements
+// don't have one. Only EMI/prepayment patterns are used here (loan-specific subset).
+function classifyLoanTxn(desc){
+  if(/_EMI_/i.test(desc)) return 'emi';
+  if(/ACH-DR-TP ACH|NACH.*LOAN|LOAN.*NACH/i.test(desc)) return 'emi';
+  if(/BRN-CLG-CHQ PAID TO.*(BANK|ICICI|HDFC|AXIS|SBI)/i.test(desc)) return 'prepayment';
+  if(/PREPAY|PART.?PAY|FORECLOS/i.test(desc)) return 'prepayment';
+  return null;
+}
+// Detects and strips a likely running-balance numeric token from a statement line BEFORE the
+// EMI/prepayment amount-candidate scan runs (see l_import_btn's onclick below) -- same "exclude
+// the known-non-amount substring first, then rescan" approach as the date-digit-exclusion fix
+// applied to this same file on 2026-08-11 (see the comment above dateRe's use further down). A
+// balance/closing-balance column is present on nearly every real Indian net-banking statement
+// export and is almost always numerically LARGER than the actual transaction -- colliding directly
+// with the existing Math.min()/Math.max() amount-picking heuristic below and risking a silent
+// wrong-amount record (reproduced: "...PREPAY 1,00,000.00 DR 3,25,000.00" was previously recorded
+// as a ₹3,25,000 prepayment, the balance, not the real ₹1,00,000 transaction).
+//
+// Investigated three candidate signals against several realistic statement-line shapes.
+// Two survived as genuinely reliable (label/marker text, not position); a third
+// (position-only "the last of exactly 2 candidates is the balance") was built, then live
+// fuzz-reproduced as unsafe by an independent review and REMOVED before shipping -- same
+// standard this file's own paste-parsing safety work elsewhere in this app already holds
+// itself to (see itrgenie/PROGRESS.md's "fourth round" entry for the precedent: a shortcut
+// that fixed real cases but reopened silent corruption on others was reverted rather than
+// shipped partially-safe).
+//   1. An explicit "Bal"/"Balance"/"Avl Bal"/"Closing Balance" label immediately before the figure
+//      -- the statement is naming the figure itself, the least ambiguous signal available.
+//   2. "<amount> DR/CR <balance>" -- a very common shape in real Indian statement text/exports
+//      where a Dr/Cr marker sits directly between the transaction amount and the running balance
+//      that follows it. The number immediately BEFORE the marker is the transaction (the marker is
+//      describing that figure); the number immediately AFTER it is the balance.
+//   3. REMOVED: "no label/marker present, but exactly 2 numeric candidates -> treat the LAST as
+//      the balance." Reproduced live as unsafe: a line with a reference/cheque/account number
+//      positioned BEFORE the real transaction amount (e.g. "...LOAN EMI PAYMENT REF 123456789
+//      15,000.00") has exactly 2 candidates too, and this rule would strip the REAL amount
+//      (15,000, sitting last) and keep the reference number (123456789) as the "amount" --
+//      the exact silent-wrong-number failure class this whole fix exists to close, just moved
+//      to a different input shape rather than eliminated. Position alone can't tell a genuine
+//      "amount, balance" pair apart from "reference number, amount" or any other 2-number
+//      narration -- there is no way to prefer one reading without a real signal.
+// Any residual case with 2+ numeric candidates and neither signal 1 nor 2 present is left
+// ambiguous rather than guessed at, and reported back to the caller so the line can be honestly
+// skipped (folded into the existing "review the list below" feedback, with its own count)
+// instead of silently misreading one of them.
+function stripLikelyBalance(line, amtRe){
+  const matches = [...line.matchAll(amtRe)];
+  if(matches.length < 2) return { line, ambiguous:false };
+  const balLabelRe = /\b(?:clos(?:ing)?\s+|avl\.?\s*|available\s+)?bal(?:ance)?\b[:\-\s]{0,8}$/i;
+  for(const m of matches){
+    const before = line.slice(Math.max(0, m.index-28), m.index);
+    if(balLabelRe.test(before)){
+      return { line: line.slice(0,m.index) + ' ' + line.slice(m.index + m[0].length), ambiguous:false };
+    }
+  }
+  for(let i=0; i<matches.length-1; i++){
+    const between = line.slice(matches[i].index + matches[i][0].length, matches[i+1].index);
+    if(/^\s*(dr|cr)\.?\s*$/i.test(between)){
+      // Reviewer-found gap (2026-08-13): a reference/cheque number sitting directly before a
+      // DR/CR marker (e.g. "REF 123456789 DR 15,000.00", "CHQ NO 998877 DR 42,000.00" -- both
+      // realistic Indian bank narration) was being trusted as "the amount" on no other basis than
+      // its position before the marker, silently stripping the REAL amount after the marker as if
+      // it were the balance. Every real transaction/balance figure in this module's own verified
+      // test cases is paise-formatted (.00); a reference/cheque number never is -- so require that
+      // shape before trusting this signal. If it doesn't look like a real amount, fall through
+      // instead of guessing (matches[i+1] stays a live candidate, may still resolve via the label
+      // signal above on a later match, or the line honestly stays ambiguous).
+      if(!/\.\d{2}$/.test(matches[i][0])) continue;
+      const bal = matches[i+1];
+      return { line: line.slice(0,bal.index) + ' ' + line.slice(bal.index + bal[0].length), ambiguous:false };
+    }
+  }
+  return { line, ambiguous:true };
+}
+function parsePastedRows(text){
+  return text.split('\n').map(l=>l.trim()).filter(l=>l.length>0)
+    .map(line=>{ const sep = line.includes('\t') ? '\t' : ','; return line.split(sep).map(c=>c.trim()); });
+}
+// Handles CSV/TXT (read as text, unchanged) and Excel .xlsx/.xls (converted to the same
+// CSV-shaped text via the vendored SheetJS lib, same pattern as itrgenie/'s py_file/oh_file
+// and portfolio/'s holdings upload) -- either way onText() receives the identical row-shaped
+// text the existing parser already expects, so parsing logic is untouched.
+function wireFileUpload(fileInputEl, onText){
+  fileInputEl.onchange = async (e)=>{
+    const file = e.target.files[0];
+    if(!file) return;
+    const name = file.name.toLowerCase();
+    try{
+      if(name.endsWith('.xlsx') || name.endsWith('.xls')){
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf, {type:'array'});
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        onText(XLSX.utils.sheet_to_csv(sheet));
+      } else {
+        const reader = new FileReader();
+        const txt = await new Promise((res,rej)=>{ reader.onload=(ev)=>res(ev.target.result); reader.onerror=rej; reader.readAsText(file); });
+        onText(txt);
+      }
+    }catch(err){
+      alert('Could not read that file: ' + err.message);
+    }
+    fileInputEl.value = '';
+  };
+}
+
+function amortizationSummary(loan){
+  const principal = +loan.principal || 0;
+  const rate = (+loan.annualRate || 0) / 100 / 12;
+  const emi = +loan.emiAmount || 0;
+  const paid = (loan.payments||[]).reduce((s,p)=>s + (+p.amount||0), 0);
+  const outstanding = Math.max(0, principal - paid);
+  // Rough months-remaining estimate from outstanding balance and current EMI, standard
+  // amortization formula -- approximate since it doesn't re-amortize after each prepayment.
+  let monthsLeft = null;
+  if(emi > 0 && rate > 0 && outstanding > 0){
+    const ratio = (emi) / (emi - outstanding*rate);
+    if(ratio > 0) monthsLeft = Math.log(ratio) / Math.log(1+rate);
+  } else if(emi > 0 && outstanding > 0){
+    monthsLeft = outstanding / emi;
+  }
+  return { principal, paid, outstanding, monthsLeft: monthsLeft && isFinite(monthsLeft) ? Math.ceil(monthsLeft) : null };
+}
+
+function renderLoanCard(container, loan){
+  const s = amortizationSummary(loan);
+  const pctPaid = s.principal>0 ? Math.min(100, (s.paid/s.principal)*100) : 0;
+  const isExpanded = expandedId === loan.id;
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; cursor:pointer;" data-toggle>
+      <div>
+        <h3 style="margin-bottom:2px;">${loan.lender || 'Unnamed loan'} — ${loan.type||'Loan'}</h3>
+        <div class="helptext">₹${s.outstanding.toLocaleString('en-IN',{maximumFractionDigits:0})} outstanding of ₹${s.principal.toLocaleString('en-IN')}${s.monthsLeft ? ` · ~${s.monthsLeft} months to payoff at current EMI` : ''}</div>
+      </div>
+      <button class="btn small ghost" data-del>✕</button>
+    </div>
+    <div class="progress-track"><div class="progress-fill" style="width:${pctPaid.toFixed(1)}%;"></div></div>
+    <div id="loan_body_${loan.id}" style="display:${isExpanded?'block':'none'}; margin-top:14px;"></div>
+  `;
+  container.appendChild(card);
+  card.querySelector('[data-toggle]').onclick = ()=>{ expandedId = isExpanded ? null : loan.id; render(); };
+  card.querySelector('[data-del]').onclick = (e)=>{
+    e.stopPropagation();
+    if(!confirm(`Delete "${loan.lender}"? This can't be undone.`)) return;
+    data.loans = data.loans.filter(l=>l.id!==loan.id);
+    saveData(); render();
+  };
+  if(isExpanded) renderLoanBody(card.querySelector(`#loan_body_${loan.id}`), loan);
+}
+
+function renderLoanBody(container, loan){
+  const paramsCard = document.createElement('div');
+  paramsCard.innerHTML = `
+    <div class="field-row">
+      <div class="field"><label>Lender</label><input id="l_lender" value="${loan.lender||''}"></div>
+      <div class="field"><label>Type</label>
+        <select id="l_type">
+          ${['Home Loan','Personal Loan','Vehicle Loan','Education Loan','Other'].map(t=>`<option value="${t}" ${loan.type===t?'selected':''}>${t}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field"><label>Original principal (₹)</label><input id="l_principal" type="number" value="${loan.principal||''}"></div>
+      <div class="field"><label>Annual interest rate (%)</label><input id="l_rate" type="number" step="0.01" value="${loan.annualRate||''}"></div>
+      <div class="field"><label>Current EMI (₹/month)</label><input id="l_emi" type="number" value="${loan.emiAmount||''}"></div>
+    </div>
+  `;
+  container.appendChild(paramsCard);
+  ['l_lender','l_type','l_principal','l_rate','l_emi'].forEach(id=>{
+    paramsCard.querySelector('#'+id).onchange = (e)=>{
+      const map = {l_lender:'lender', l_type:'type', l_principal:'principal', l_rate:'annualRate', l_emi:'emiAmount'};
+      loan[map[id]] = e.target.value; saveData(); render();
+    };
+  });
+
+  const importCard = document.createElement('div');
+  importCard.className = 'card';
+  importCard.style.marginTop = '14px';
+  importCard.innerHTML = `
+    <h3>Auto-detect EMI/prepayment from a bank statement</h3>
+    <p class="helptext" style="margin-bottom:8px;">Paste raw statement text as-is (or upload CSV/TXT/Excel) — column order doesn't matter, since this reads the transaction description and scans for a date and amount anywhere on the line, same validated approach as the AIS Reconciliation module. Dates in DD/MM/YYYY, YYYY-MM-DD, or "01-Jan-2026"-style formats all work; amounts with ₹ symbols or thousands commas are fine too.</p>
+    <textarea id="l_import_paste" rows="3" placeholder="Paste statement rows here"></textarea>
+    <div style="display:flex; gap:8px; align-items:center; margin-top:8px;">
+      <button class="btn small primary" id="l_import_btn">Scan &amp; add detected payments</button>
+      <span class="helptext" style="margin:0;">or</span>
+      <button class="btn small ghost" id="l_file_btn">Choose file (CSV/TXT/Excel)</button>
+      <input type="file" id="l_file" accept=".csv,.txt,.xlsx,.xls" style="display:none">
+    </div>
+    <div id="l_import_feedback" class="helptext" style="margin:6px 0;">${loanImportFeedbackMsg[loan.id] || ''}</div>
+    <div id="l_payment_rows"></div>
+  `;
+  container.appendChild(importCard);
+  importCard.querySelector('#l_file_btn').onclick = ()=> importCard.querySelector('#l_file').click();
+  wireFileUpload(importCard.querySelector('#l_file'), (txt)=>{ importCard.querySelector('#l_import_paste').value = txt; });
+
+  loan.payments = loan.payments || [];
+  function renderPayments(){
+    const el = importCard.querySelector('#l_payment_rows');
+    if(loan.payments.length===0){ el.innerHTML = `<div class="helptext" style="padding:6px 0;">No payments recorded yet.</div>`; return; }
+    const table = document.createElement('table');
+    table.className = 'day-table';
+    table.innerHTML = `<tr><th>Date</th><th>Type</th><th>Amount</th><th></th></tr>`;
+    loan.payments.sort((a,b)=>a.date.localeCompare(b.date)).forEach((p,idx)=>{
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${p.date}</td><td>${p.type}</td><td>₹${(+p.amount||0).toLocaleString('en-IN')}</td><td><button class="btn small ghost" data-rmpay="${idx}">✕</button></td>`;
+      table.appendChild(tr);
+    });
+    el.innerHTML = ''; el.appendChild(table);
+    el.querySelectorAll('[data-rmpay]').forEach(btn=>{
+      btn.onclick = (e)=>{ loan.payments.splice(+e.target.dataset.rmpay,1); saveData(); render(); };
+    });
+  }
+  renderPayments();
+
+  importCard.querySelector('#l_import_btn').onclick = ()=>{
+    const raw = importCard.querySelector('#l_import_paste').value;
+    // 2026-08-11: broadened beyond DD/MM/YYYY and YYYY-MM-DD (numeric only) to also match the
+    // month-name date format many real Indian bank e-statements use (e.g. "01-Jan-2026",
+    // "01 January 2026") and 2-digit years (e.g. "01/01/26") -- this classifier already scans
+    // raw description text rather than splitting into fixed columns, so it was never dependent
+    // on a particular column ORDER; the real gap here was date-FORMAT coverage, not column
+    // position. Amount matching (below) was already tolerant of thousands-separator commas and
+    // any digit-run length -- unchanged, since that was already reading real statement formatting
+    // fine.
+    const dateRe = /(\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4}|\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|\d{1,2}[-\/ ](?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[-\/ ]\d{2,4})/i;
+    const amtRe = /([\d,]+\.\d{2}|\b[\d,]{4,}\b)/g;
+    let added = 0, ambiguousSkipped = 0;
+    raw.split('\n').forEach(line=>{
+      const kind = classifyLoanTxn(line);
+      if(!kind) return;
+      const dateMatch = line.match(dateRe);
+      if(!dateMatch) return;
+      // Found during this same audit (pre-existing, not introduced by the date-format widening
+      // above): scanning the whole line for amounts let a date's own digits (e.g. the "2025" in
+      // "05/04/2025") get picked up as a candidate amount, which could then win Math.min() for an
+      // EMI line and silently record the date's year as the payment amount instead of the real
+      // figure. Fixed at the root by scanning for amounts only in the line with the matched date
+      // substring removed, so a date can never be mistaken for an amount.
+      const lineWithoutDate = line.replace(dateMatch[0], ' ');
+      // 2026-08-13: a running/closing-balance figure -- present on nearly every real Indian
+      // net-banking statement export -- collides with the min/max amount-picking heuristic just
+      // below in exactly the same way the date's own digits used to (see stripLikelyBalance()'s
+      // own comment above for the full investigation and reasoning). Stripped out first, same
+      // "exclude the known-non-amount substring, then rescan" pattern as the date fix above.
+      const balanceCheck = stripLikelyBalance(lineWithoutDate, amtRe);
+      if(balanceCheck.ambiguous){ ambiguousSkipped++; return; }
+      const amounts = [...balanceCheck.line.matchAll(amtRe)].map(m=>parseFloat(m[1].replace(/,/g,''))).filter(n=>n>100);
+      if(amounts.length===0) return;
+      const amount = kind==='emi' ? Math.min(...amounts) : Math.max(...amounts); // EMI is usually the smaller recurring figure; prepayment the larger lump sum
+      loan.payments.push({date: dateMatch[1], type: kind, amount});
+      added++;
+    });
+    loanImportFeedbackMsg[loan.id] = `Detected and added ${added} payment(s).`
+      + (ambiguousSkipped>0 ? ` ${ambiguousSkipped} line(s) skipped: couldn't confidently tell the transaction amount apart from a balance/running-total figure — add those manually.` : '')
+      + ` Review the list below — this is pattern-based, not perfect; remove anything wrong.`;
+    saveData(); render();
+  };
+}
+
+function render(){
+  const content = document.getElementById('content_ln');
+  content.innerHTML = '';
+  const header = document.createElement('div');
+  header.className = 'panel-header';
+  header.innerHTML = `
+    <div class="eyebrow">Financial OS · the most bank-derivable piece of the Financial Events vision</div>
+    <h2>Debt &amp; Loan Tracker</h2>
+    <p class="desc">Set up each loan's terms once, then paste a bank statement to auto-detect EMI and prepayment history — same validated description-based classifier used elsewhere, not a guess.</p>
+  `;
+  content.appendChild(header);
+
+  const addCard = document.createElement('div');
+  addCard.className = 'card';
+  addCard.innerHTML = `<button class="btn primary" id="add_loan_btn">+ Add a loan</button>`;
+  content.appendChild(addCard);
+  addCard.querySelector('#add_loan_btn').onclick = ()=>{
+    const l = {id:newId(), lender:'', type:'Home Loan', principal:'', annualRate:'', emiAmount:'', payments:[]};
+    data.loans.push(l); expandedId = l.id; saveData(); render();
+  };
+
+  if(data.loans.length===0){
+    const empty = document.createElement('div');
+    empty.className = 'card';
+    empty.innerHTML = `<div class="helptext">No loans added yet.</div>`;
+    content.appendChild(empty);
+  } else {
+    data.loans.forEach(l=>renderLoanCard(content, l));
+  }
+
+  const noteCard = document.createElement('div');
+  noteCard.className = 'card';
+  noteCard.style.borderColor = 'var(--gold-dim)';
+  noteCard.innerHTML = `<p class="helptext">Payoff projection is a standard amortization estimate from outstanding balance and current EMI — it doesn't re-amortize after each prepayment, so treat it as directionally right, not exact. For Section 24(b) interest deduction figures, use the actual bank-issued interest certificate, not this estimate.</p>`;
+  content.appendChild(noteCard);
+}
+
+const THEME_KEY = 'itrgenie_theme';
+function applyTheme(theme){
+  document.body.dataset.theme = theme;
+  document.getElementById('themeToggleBtn').textContent = theme==='light' ? '● Dark mode' : '☀ Light mode';
+  try{ localStorage.setItem(THEME_KEY, theme); }catch(e){}
+}
+
+function exportData(){
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `loans-${new Date().toISOString().slice(0,10)}.json`;
+  a.click(); URL.revokeObjectURL(url);
+}
+function importData(file){
+  const reader = new FileReader();
+  reader.onload = (ev)=>{
+    try{ data = JSON.parse(ev.target.result); saveData(); render(); }
+    catch(err){ alert('Could not read that file — not valid JSON.'); }
+  };
+  reader.readAsText(file);
+}
+
+render();
+
+FA.registerModule({
+  id: 'ln',
+  label: 'Debt & Loan Tracker',
+  containerId: 'content_ln',
+  exportFn: exportData,
+  importFn: importData
+});
+})();
+</script>
+
+<!-- ===== Shell: single theme toggle + single Export/Import dispatch + nav wiring.
+     Owns the 5 header-chrome ids once, globally, dispatching Export/Import to whichever
+     module FA.getActive() reports is currently on screen. ===== -->
+<script>
+(function(){
+  const THEME_KEY = 'itrgenie_theme';
+  function applyTheme(theme){
+    document.body.dataset.theme = theme;
+    document.getElementById('themeToggleBtn').textContent = theme==='light' ? '● Dark mode' : '☀ Light mode';
+    try{ localStorage.setItem(THEME_KEY, theme); }catch(e){}
+  }
+  document.getElementById('themeToggleBtn').onclick = ()=>{
+    const current = document.body.dataset.theme === 'light' ? 'light' : 'dark';
+    applyTheme(current==='light' ? 'dark' : 'light');
+  };
+  applyTheme((()=>{ try{ return localStorage.getItem(THEME_KEY); }catch(e){ return null; } })() || 'dark');
+
+  document.getElementById('exportBtn').onclick = ()=>{
+    const mod = FA.getActive();
+    if(mod && mod.exportFn) mod.exportFn();
+  };
+  document.getElementById('importBtn').onclick = ()=> document.getElementById('importFile').click();
+  document.getElementById('importFile').onchange = (e)=>{
+    const file = e.target.files[0];
+    if(!file) return;
+    const mod = FA.getActive();
+    if(mod && mod.importFn) mod.importFn(file);
+    document.getElementById('importFile').value = '';
+  };
+
+  document.querySelectorAll('.nav-item').forEach(btn=>{
+    btn.onclick = ()=> FA.showModule(btn.dataset.nav);
+  });
+  // Both modules already rendered into their own containers above; just sync the nav's
+  // active-state styling and visibility to the first-registered module (Insurance).
+  FA.showModule('ins');
+})();
+</script>
+</body>
+</html>

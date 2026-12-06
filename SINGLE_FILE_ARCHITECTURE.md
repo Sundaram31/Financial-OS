@@ -70,3 +70,22 @@ never touching storage keys): `itr`, `pf` (portfolio), `nw` (net worth), `gl` (g
 - The module's localStorage key and data shape are NEVER renamed or altered by the merge itself.
 - No new cross-module JS coupling is introduced — modules still only talk through localStorage, exactly as today.
 - Each migration batch gets independently reviewed (financial-os-reviewer) before the next batch starts.
+- **Check the module's own CSS for tag+class selectors (e.g. `main.content{...}`) that a shell-created
+  generic `<div id="content_X">` container won't match** — found during the Insurance+Loans POC
+  (2026-12-06): padding/max-width/scroll rules silently stop applying without an explicit override.
+  Verify via computed-style comparison against the original standalone file, not a screenshot eyeball.
+- **Check for `document.querySelectorAll`/`document.querySelector` calls by CLASS NAME, not just by id**
+  (found during POC review, 2026-12-06) — the IIFE wrap neutralizes JS-identifier and `getElementById`
+  collisions, but a document-scoped class query inside one module's IIFE still matches another
+  module's elements if they happen to share a class name. Not a problem for the modules merged so
+  far (none collide), but **Portfolio uses `.tab-pane`/`.tab-btn` for its own internal 4-tab system
+  — explicitly re-check this when Portfolio is migrated**, since no other module currently shares
+  those class names but the check must be deliberate, not assumed safe by extension from the id audit.
+- **Decide eager-mount-all vs. lazy-mount-on-first-`showModule()` before the Portfolio/ITRGenie batch
+  specifically** (not before Goals/Net Worth/Synthesis, where the cost is negligible) — the registry's
+  `mount` callback already exists for this but went unused in the POC. Portfolio's own
+  `window.addEventListener('resize', ...)` (tab-bar overflow detection) is a concrete instance of the
+  cost: eagerly rendering every module at load means every such module-owned global listener fires
+  for the page's entire lifetime, even while that module is hidden. Confirmed harmless in isolation
+  (each listener only touches its own closure-captured elements) but accumulates linearly with every
+  module added, and ITRGenie (27 internal sub-modules of its own) is likely to compound this further.
