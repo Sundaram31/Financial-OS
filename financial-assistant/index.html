@@ -75,19 +75,143 @@
   .progress-track{ height:14px; background:var(--bg); border:1px solid var(--line); border-radius:7px; overflow:hidden; margin:10px 0; }
   .progress-fill{ height:100%; background:var(--green); }
 
-  /* ===== Shell-only CSS: top-level nav rail + the two module containers the shell owns ===== */
+  /* ===== Goals' own <style> block -- only its genuinely NEW rules (a real property-level diff
+     against every already-merged module's <style> block found the rest is either byte-identical
+     shared boilerplate already above, or collides with a DIFFERENT value another module already
+     declares for the same selector -- those are handled in the scoped collision block further
+     down, not here). See financial-assistant/PROGRESS.md. ===== */
+  .notice{ border:1px solid var(--gold-dim); background:rgba(201,162,39,0.08); border-radius:6px; padding:10px 14px; font-size:13px; color:var(--text); margin-top:8px; line-height:1.55; }
+  .notice strong{ color:var(--gold); }
+  .notice.warn{ border-color:var(--rust); background:rgba(181,83,60,0.09); }
+  .notice.warn strong{ color:var(--rust); }
+  .goal-card{ border:1px solid var(--line); }
+  .goal-card.expanded{ border-color:var(--gold-dim); }
+  .goal-title-row{ display:flex; justify-content:space-between; align-items:center; cursor:pointer; }
+
+  /* ===== Net Worth Dashboard's own <style> block -- same "only genuinely new" rule as above. ===== */
+  table.day-table input[type="text"], table.day-table input[type="number"]{ width:100%; min-width:70px; background:var(--bg); border:1px solid var(--line); color:var(--text); padding:5px 7px; border-radius:4px; font-family:var(--mono); font-size:13.5px; }
+  table.day-table input[type="text"]:focus, table.day-table input[type="number"]:focus{ outline:none; border-color:var(--gold-dim); }
+  details.bulk-entry{ margin-top:2px; border-top:1px solid var(--line); padding-top:10px; }
+  details.bulk-entry summary{ cursor:pointer; font-size:13px; color:var(--gold); list-style:none; }
+  details.bulk-entry summary::-webkit-details-marker{ display:none; }
+  details.bulk-entry summary::before{ content:'▸ '; }
+  details.bulk-entry[open] summary::before{ content:'▾ '; }
+  details.bulk-entry .bulk-body{ margin-top:10px; }
+  .legend{ display:flex; flex-wrap:wrap; gap:14px; margin-top:8px; }
+  .breakdown-bar .seg{ display:flex; align-items:center; justify-content:center; font-size:13px; color:#141414; font-weight:600; overflow:hidden; white-space:nowrap; }
+
+  /* ===== Synthesis's own <style> block -- same "only genuinely new" rule as above. ===== */
+  .card .card-sub{ font-size:13px; color:var(--muted); margin-bottom:12px; }
+  .section-title{ font-family:var(--serif); font-size:14px; color:var(--gold); text-transform:uppercase; letter-spacing:1px; margin:26px 0 10px; }
+  .section-title:first-of-type{ margin-top:6px; }
+  .stat-grid{ display:grid; grid-template-columns:repeat(auto-fit, minmax(190px,1fr)); gap:12px; margin-bottom:14px; }
+  .stat-tile{ background:var(--panel-2); border:1px solid var(--line); border-radius:6px; padding:16px 18px; }
+  .stat-tile.accent{ border-color:var(--gold-dim); background:linear-gradient(180deg, rgba(201,162,39,0.06), transparent); }
+  .stat-tile .stat-label{ font-size:13px; color:var(--muted); text-transform:uppercase; letter-spacing:1px; margin-bottom:6px; }
+  .stat-tile .stat-value{ font-family:var(--serif); font-size:23px; font-weight:600; }
+  .stat-tile .stat-note{ font-size:13px; color:var(--muted); margin-top:4px; }
+  .tag.muted{ background:rgba(154,160,168,0.15); color:var(--muted); }
+  .item-row{ border:1px solid var(--line); border-radius:6px; padding:12px 14px; margin-bottom:10px; background:var(--panel-2); }
+  .item-row:last-child{ margin-bottom:0; }
+  .item-row-head{ display:flex; justify-content:space-between; align-items:baseline; gap:10px; flex-wrap:wrap; }
+  .item-row-title{ font-weight:600; }
+  .item-row-figure{ font-family:var(--serif); font-weight:600; white-space:nowrap; }
+  .item-row-sub{ font-size:13px; color:var(--muted); margin-top:3px; }
+  .empty-state{ padding:4px 0; display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; }
+  .empty-state p{ font-size:13px; color:var(--muted); }
+  details.collapsible{ background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:14px 20px; margin-bottom:16px; }
+  details.collapsible summary{ cursor:pointer; font-family:var(--serif); font-size:15px; list-style:none; }
+  details.collapsible summary::-webkit-details-marker{ display:none; }
+  details.collapsible summary::before{ content:'▸ '; color:var(--gold); font-family:var(--mono); }
+  details.collapsible[open] summary::before{ content:'▾ '; }
+  details.collapsible .details-body{ margin-top:14px; font-size:13.5px; }
+  details.collapsible .details-body p{ margin-bottom:10px; color:var(--muted); }
+  details.collapsible .details-body ul{ margin:0 0 10px 18px; color:var(--muted); }
+  details.collapsible .details-body li{ margin-bottom:6px; }
+  .sparkline{ width:100%; margin-top:10px; }
+
+  /* ===== Cross-module CSS collisions found by a real property-level diff of all 5 modules' full
+     <style> blocks (not assumed, not a screenshot guess -- see financial-assistant/PROGRESS.md for
+     the full collision list this was built from). Same selector name, genuinely different declared
+     values, once more than 2 modules share it -- e.g. Loans/Goals/Synthesis each define a DIFFERENT
+     `.progress-track`/`.progress-fill` (different radius, and Loans' is unconditionally green while
+     Goals'/Synthesis' default to gold with .ontrack/.behind modifiers), and Net Worth/Synthesis each
+     customize `.field`/`.result-box`/`.breakdown-bar`/`.legend .dot` slightly differently for their
+     own denser dashboard layouts. Left as one shared, unscoped rule, whichever module's <style>
+     block happened to be concatenated last would silently win for EVERY module using that class --
+     a real cross-module visual regression, not hypothetical (confirmed by diff: Loans' EMI progress
+     bars would render gold instead of green). Resolved by scoping the differing declarations under
+     each module's own #content_<mod> container id -- higher specificity than the bare class, so it
+     reliably wins for that module's own elements only, without touching any module's own JS/HTML or
+     any other module's rendering. ===== */
+  #content_gl .progress-track{ height:14px; background:var(--bg); border:1px solid var(--line); border-radius:4px; overflow:hidden; margin:10px 0; }
+  #content_gl .progress-fill{ height:100%; background:var(--gold); }
+  #content_gl .progress-fill.behind{ background:var(--rust); }
+  #content_gl .progress-fill.ontrack{ background:var(--green); }
+  #content_syn .progress-track{ height:12px; background:var(--bg); border:1px solid var(--line); border-radius:4px; overflow:hidden; margin:8px 0; }
+  #content_syn .progress-fill{ height:100%; background:var(--gold); }
+  #content_syn .progress-fill.behind{ background:var(--rust); }
+  #content_syn .progress-fill.ontrack{ background:var(--green); }
+  #content_nw .field{ min-width:180px; }
+  #content_nw .result-box{ margin-top:16px; }
+  #content_nw .result-box .verdict{ font-size:22px; }
+  #content_nw .result-box .verdict-detail{ font-size:13.5px; }
+  #content_nw .breakdown-bar{ display:flex; height:28px; border-radius:4px; overflow:hidden; margin:12px 0; border:1px solid var(--line); }
+  #content_nw .legend .dot{ width:9px; height:9px; border-radius:2px; }
+  #content_syn .panel-header{ margin-bottom:18px; }
+  #content_syn .panel-header p.desc{ max-width:680px; }
+  #content_syn .card h3{ margin-bottom:4px; }
+  #content_syn .field-row{ margin-bottom:6px; }
+  #content_syn .field{ min-width:200px; }
+  #content_syn .result-box .verdict{ font-size:24px; }
+  #content_syn .breakdown-bar{ display:flex; height:26px; border-radius:4px; overflow:hidden; margin:12px 0; border:1px solid var(--line); }
+  #content_syn .legend .dot{ width:9px; height:9px; border-radius:2px; flex-shrink:0; }
+  #content_syn .tag{ margin-left:6px; white-space:nowrap; }
+
+  /* ===== Shell-only CSS: top-level nav rail + the five module containers the shell owns ===== */
   .nav-rail{ display:flex; gap:8px; flex-wrap:wrap; padding:14px 32px 0; max-width:900px; margin:0 auto; width:100%; }
   .nav-item{ background:transparent; border:1px solid var(--line); color:var(--muted); padding:8px 16px; border-radius:4px; font-family:var(--mono); font-size:13px; cursor:pointer; letter-spacing:0.4px; }
   .nav-item:hover{ border-color:var(--gold-dim); color:var(--text); }
   .nav-item.active{ background:var(--gold); color:#141414; font-weight:600; border-color:var(--gold); }
+  .btn:disabled{ opacity:0.4; cursor:not-allowed; }
   /* Each module's own render() targets a <div id="content_<mod>"> (the spec requires a div,
      not a <main>) as its root content container — reproduce main.content's own sizing here
-     so each module looks identical to its standalone page. Only one is ever visible; the
-     other is display:none (set inline, toggled by FA.showModule()). */
-  #content_ins, #content_ln{ flex:1; overflow-y:auto; padding:26px 32px; max-width:900px; margin:0 auto; width:100%; }
+     so each module looks identical to its standalone page (Synthesis's standalone page uses a
+     wider 1000px max-width for its denser dashboard layout -- preserved, not collapsed to the
+     900px used by the other four). Only one is ever visible; the rest are display:none (set
+     inline, toggled by FA.showModule()). */
+  #content_ins, #content_ln, #content_gl, #content_nw{ flex:1; overflow-y:auto; padding:26px 32px; max-width:900px; margin:0 auto; width:100%; }
+  #content_syn{ flex:1; overflow-y:auto; padding:26px 32px; max-width:1000px; margin:0 auto; width:100%; }
   @media (max-width:760px){
     .nav-rail{ padding:14px 18px 0; }
-    #content_ins, #content_ln{ padding:18px; }
+    #content_ins, #content_ln, #content_gl, #content_nw{ padding:18px; }
+    #content_syn{ padding:16px; }
+    .brand h1{ font-size:16px; }
+    /* Net Worth's and Synthesis's own standalone pages each bump form-input font-size to 16px on
+       mobile specifically to dodge iOS Safari's auto-zoom-on-focus behavior (any input below 16px
+       triggers it) -- Insurance/Loans/Goals' own standalone pages never had this fix, so it's kept
+       scoped to the two modules that actually had it, not applied retroactively to the other three. */
+    #content_nw .field input, #content_nw .field select{ font-size:16px; padding:9px 10px; }
+    #content_nw table.day-table input[type="text"], #content_nw table.day-table input[type="number"]{ font-size:16px; }
+    #content_syn .card{ padding:14px 16px; }
+    #content_syn .panel-header h2{ font-size:21px; }
+    #content_syn .panel-header p.desc{ font-size:14.5px; }
+    #content_syn .field label{ font-size:13.5px; }
+    #content_syn .field input, #content_syn .field select{ font-size:16px; padding:9px 10px; }
+    #content_syn .notice{ font-size:13.5px; }
+    #content_syn .result-box .verdict{ font-size:21px; }
+    #content_syn .result-box .verdict-detail{ font-size:13.5px; }
+    #content_syn .btn{ font-size:14px; padding:10px 16px; }
+    #content_syn .btn.small{ font-size:13px; padding:9px 13px; }
+    #content_syn .helptext{ font-size:13.5px; }
+    #content_syn .legend .item{ font-size:13.5px; }
+    .stat-tile .stat-value{ font-size:21px; }
+    .stat-tile .stat-label{ font-size:13px; }
+    .stat-tile .stat-note{ font-size:13px; }
+    .section-title{ font-size:13.5px; }
+    details.collapsible summary{ font-size:14.5px; }
+    .empty-state{ flex-direction:column; align-items:flex-start; }
+    .empty-state p{ font-size:13.5px; }
   }
 </style>
 <!-- Vendored SheetJS (xlsx.core.min.js), self-hosted under this module's own lib/ folder
@@ -102,7 +226,7 @@
       <div class="seal">FA</div>
       <div>
         <h1>Financial Assistant</h1>
-        <div class="sub">Financial OS · single-file proof of concept — Insurance + Debt &amp; Loan</div>
+        <div class="sub">Financial OS · single-file proof of concept — Insurance, Loans, Goals, Net Worth, Synthesis</div>
       </div>
     </div>
     <div class="topbar-actions">
@@ -111,14 +235,27 @@
       <button class="btn small ghost" id="exportBtn">Export</button>
       <button class="btn small ghost" id="importBtn">Import</button>
       <input type="file" id="importFile" accept="application/json" style="display:none">
+      <!-- Shared, shell-owned -- Synthesis's own standalone page is the only one of the five that
+           had a Refresh button (forces a full reload so its own read-once-at-load copies of every
+           other module's localStorage data are re-read fresh). Lifted here rather than left inside
+           Synthesis's own IIFE since a full page reload isn't a per-module action to dispatch --
+           it reloads the whole shell regardless of which tab is active, so it's wired once, exactly
+           like the theme toggle. See financial-assistant/PROGRESS.md. -->
+      <button class="btn small ghost" id="refreshBtn" title="Full page reload — also re-reads every module's data fresh for Synthesis">↻ Refresh</button>
     </div>
   </header>
   <nav class="nav-rail">
     <button class="nav-item" data-nav="ins">Insurance Tracker</button>
     <button class="nav-item" data-nav="ln">Debt &amp; Loan Tracker</button>
+    <button class="nav-item" data-nav="gl">Goals</button>
+    <button class="nav-item" data-nav="nw">Net Worth Dashboard</button>
+    <button class="nav-item" data-nav="syn">Synthesis</button>
   </nav>
   <div id="content_ins"></div>
   <div id="content_ln" style="display:none"></div>
+  <div id="content_gl" style="display:none"></div>
+  <div id="content_nw" style="display:none"></div>
+  <div id="content_syn" style="display:none"></div>
 </div>
 
 <script>
@@ -139,6 +276,17 @@ window.FA = (function(){
       const navBtn = document.querySelector('[data-nav="' + mid + '"]');
       if(navBtn) navBtn.classList.toggle('active', mid === id);
     });
+    // Synthesis (and any future read-only module) never registers an exportFn/importFn -- it has
+    // no export/import buttons on its own standalone page either. Rather than leave the shell's
+    // shared Export/Import buttons silently do nothing when clicked while such a module is active
+    // (the original per-module registerModule() guard already prevents a crash, but a visibly
+    // disabled button is a more honest signal than a dead click), grey them out whenever the
+    // active module doesn't support that action. Purely shell-level UX, no module logic touched.
+    const mod = modules[id];
+    const expBtn = document.getElementById('exportBtn');
+    const impBtn = document.getElementById('importBtn');
+    if(expBtn) expBtn.disabled = !(mod && mod.exportFn);
+    if(impBtn) impBtn.disabled = !(mod && mod.importFn);
   }
   function getActive(){ return modules[activeId]; }
   return { registerModule: registerModule, showModule: showModule, getActive: getActive, modules: modules };
@@ -721,6 +869,2617 @@ FA.registerModule({
 })();
 </script>
 
+<!-- ===== Goals — entire original <script> body, wrapped in its own IIFE. Same UNCHANGED-except
+     rules as Insurance/Loans above: render()'s getElementById('content') -> getElementById
+     ('content_gl'); the 5 header-chrome wiring lines removed; exportBtn/importFile handler
+     bodies kept as named functions, registered with the shell via FA.registerModule(). See
+     financial-assistant/PROGRESS.md. -->
+<script>
+(function(){
+const STORAGE_KEY = 'goals_data_v1';
+function loadData(){
+  try{ const raw = localStorage.getItem(STORAGE_KEY); return raw ? JSON.parse(raw) : {goals:[]}; }
+  catch(e){ return {goals:[]}; }
+}
+let data = loadData();
+function saveData(){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }catch(e){} }
+let expandedGoalId = null;
+
+// 2026-08-11, THIRD ROUND (safe-by-construction rewrite). Two prior same-day fixes each patched
+// one reported failure shape while leaving the same class of silent corruption possible -- see
+// itrgenie/index.html's shared paste helpers for the full writeup (round 1's unconditional
+// whole-line regex collapse, round 2's "validated fallback" that still had no upper-bound check
+// and could fuse across a real column separator). This module's own 2-column "Label, Value" box
+// only ever hits the merge logic when a pasted amount is thousands-grouped AND the row has more
+// pieces than expected -- e.g. "PPF account,1,50,000" -- and parseLabelValueRow() (below) still
+// tolerates either column order once the row is correctly split.
+//
+// Rewrite: naive comma-split first; if it already matches what the box expects, done, no merge
+// attempted. If it overshoots, resolveThousandsMerge() enumerates every way to merge ADJACENT
+// pieces into a span that is a COMPLETE, correctly-shaped grouped number end-to-end (Indian:
+// 1-2 digits then 2-digit groups then one 3-digit group; Western: 1-3 digits then 3-digit
+// groups) -- never a loose "both sides look short" guess. A merge is only applied if EXACTLY ONE
+// combination lands the column count on expectedCols (or minCols, for boxes with a genuinely
+// optional trailing field) -- zero or multiple valid combinations both mean "don't guess", and
+// the row is returned empty so the caller's own `cols.length < N` check honestly skips it (see
+// itrgenie/index.html for the full design, since this is the same shared helper shape kept
+// identical across modules per this repo's self-contained-module convention).
+// 2026-08-11, ROUND 4: one fix applied, one investigated and REVERTED, on top of the round-3
+// mechanism above -- see itrgenie/index.html's shared paste helpers for the full writeup (this is
+// the same shared helper shape kept identical across modules per this repo's self-contained-module
+// convention). (1) APPLIED: a genuinely negative grouped number was never recognized as a merge
+// candidate at all -- GROUPED_WESTERN/GROUPED_INDIAN/spanValid() now accept an optional leading
+// "-" the same way they already accept ₹/$. (2) INVESTIGATED, NOT applied: a fix that made
+// resolveThousandsMerge() prefer an ordinary "complete" naive reading outright was built and
+// fuzz-tested at 60,000 trials -- it produced real silently-wrong results whenever an optional
+// field is genuinely omitted AND the remaining value is itself thousands-grouped (a naive-preferring
+// shortcut can't structurally tell that apart from a merely-coincidental collision). Reverted rather
+// than shipped partially-safe; resolveThousandsMerge() still ends in the same strict
+// "unique.length !== 1 -> don't guess" rule round 3 shipped with, unchanged -- an ordinary complete
+// row that happens to contain a coincidental mergeable pair (e.g. a share qty next to a sub-1000
+// price) is still honestly skipped as ambiguous, a known open gap, not a new regression.
+const GROUPED_WESTERN = /^-?(₹|\$)?\d{1,3}(,\d{3})+(\.\d+)?$/;        // 1,234,567 or -1,234,567.50
+const GROUPED_INDIAN  = /^-?(₹|\$)?\d{1,2}(,\d{2})*,\d{3}(\.\d+)?$/;  // 12,00,000 or -4,50,000.25
+function resolveThousandsMerge(naive, targets){
+  const n = naive.length;
+  function spanValid(i, j){
+    if(i===j) return true;
+    for(let k=i;k<j;k++){ if(!/^-?(₹|\$)?\d{1,3}$/.test(naive[k])) return false; }
+    if(!/^\d{1,3}(\.\d+)?$/.test(naive[j])) return false;
+    const joined = naive.slice(i, j+1).join(',');
+    return GROUPED_WESTERN.test(joined) || GROUPED_INDIAN.test(joined);
+  }
+  const spanEnds = [];
+  for(let i=0;i<n;i++){
+    spanEnds[i] = [];
+    for(let j=i;j<n;j++){ if(spanValid(i,j)) spanEnds[i].push(j); }
+  }
+  const targetSet = new Set(targets);
+  const maxTarget = Math.max(...targets);
+  const results = [];
+  let explored = 0;
+  const EXPLORE_CAP = 5000;
+  let capped = false;
+  (function dfs(i, acc){
+    if(capped) return;
+    if(++explored > EXPLORE_CAP){ capped = true; return; }
+    if(acc.length > maxTarget) return;
+    if(i===n){ if(targetSet.has(acc.length)) results.push(acc.slice()); return; }
+    for(const j of spanEnds[i]){
+      acc.push(naive.slice(i, j+1).join(','));
+      dfs(j+1, acc);
+      acc.pop();
+    }
+  })(0, []);
+  if(capped) return null;
+  const unique = Array.from(new Set(results.map(r=>JSON.stringify(r)))).map(s=>JSON.parse(s));
+  // ROUND 4, finding 2 -- investigated, NOT applied: see itrgenie/index.html's resolveThousandsMerge()
+  // for the full writeup. A "prefer the untouched reading when it already reaches a valid target"
+  // shortcut was tried (two versions) and re-verified with a 60,000-trial fuzz across every
+  // optional-trailing-field box in this app -- both produced real silently-wrong results (not rare
+  // edge cases) whenever an optional field is genuinely omitted and the remaining value is itself a
+  // thousands-grouped number. No purely structural rule can safely tell "coincidental collision"
+  // apart from "genuine field omission" here, so the shortcut was reverted rather than shipped
+  // partially-safe -- flagged for a properly-scoped future fix needing per-field type awareness.
+  if(unique.length !== 1) return null;
+  return unique[0].map(s=>s.replace(/,/g,''));
+}
+// Every whole count from minCols up to expectedCols is offered as a valid target, not just the
+// two endpoints -- a box with more than one independently-optional trailing field can legitimately
+// land on a count in between.
+//
+// IMPORTANT: this always runs the merge search, even when the naive split's raw piece count
+// already sits inside [minCols, expectedCols] and looks plausible on its own -- a thousands-
+// grouped number can coincidentally split a row down to a count that still lands in range while
+// fusing the wrong two fields together (see itrgenie/index.html's splitPastedLine for the
+// live-reproduced example: a genuinely grouped price landing an 8-col Portfolio row at 7 pieces,
+// "in range" for its 6-8 window, while actually misreading BuyPrice/BuyDate/CurrentPrice).
+// resolveThousandsMerge() always includes the untouched naive split itself as one candidate
+// reading, so a row with nothing to merge still resolves to the same naive result as before.
+function splitPastedLine(line, expectedCols, minCols){
+  const naive = line.split(',').map(c=>c.trim());
+  if(!expectedCols) return naive;
+  const floor = minCols || expectedCols;
+  const targets = [];
+  for(let t=floor; t<=expectedCols; t++) targets.push(t);
+  const resolved = resolveThousandsMerge(naive, targets);
+  return resolved || [];
+}
+function parsePastedRows(text, expectedCols, minCols){
+  const rows = text.split('\n').map(l=>l.trim()).filter(l=>l.length>0)
+    .map(line=>{
+      const hasTab = line.includes('\t');
+      return hasTab ? line.split('\t').map(c=>c.trim()) : splitPastedLine(line, expectedCols, minCols);
+    });
+  rows.ambiguousCount = rows.filter(r=>r.length===0).length;
+  return rows;
+}
+function skipNote(rows){
+  const n = rows && rows.ambiguousCount;
+  return n>0 ? ` (${n} of those: couldn't tell where the columns split -- try a tab-separated paste copied straight from a spreadsheet, or add a space after each comma)` : '';
+}
+function toNum(s){
+  if(s===undefined || s===null) return NaN;
+  const cleaned = String(s).replace(/[₹$,\s]/g,'');
+  if(cleaned==='') return NaN;
+  return Number(cleaned);
+}
+// Given one pasted row's cells, finds the Label and the Value regardless of which column they're
+// in. With exactly 2 columns (the documented "Label, Value" shape), whichever cell parses as a
+// non-negative number after stripping currency noise is the value -- the other is the label. If
+// both or neither cell look numeric (an accidental header row, or a row this can't confidently
+// read), returns null so the caller counts it as honestly skipped rather than misassigned. Rows
+// with more than 2 columns keep the original strict "first column is Label, second is Value"
+// assumption (currency-symbol/comma-tolerant) -- picking a different column there would be
+// guessing, not detecting, once more than one column could plausibly be the value.
+function parseLabelValueRow(cols){
+  if(cols.length<2) return null;
+  if(cols.length===2){
+    const aNum = toNum(cols[0]), bNum = toNum(cols[1]);
+    const aOk = !isNaN(aNum) && aNum>=0, bOk = !isNaN(bNum) && bNum>=0;
+    if(bOk && !aOk) return {label: cols[0].trim(), value: bNum};
+    if(aOk && !bOk) return {label: cols[1].trim(), value: aNum};
+    return null;
+  }
+  const value = toNum(cols[1]);
+  if(isNaN(value) || value<0) return null;
+  return {label: cols[0].trim(), value};
+}
+// Handles CSV/TXT (read as text, unchanged) and Excel .xlsx/.xls (converted to the same
+// CSV-shaped text via the vendored SheetJS lib, same pattern as itrgenie/'s py_file/oh_file
+// and portfolio/'s holdings upload) -- either way the textarea ends up with the identical
+// "Label, Value" row shape the existing parser already expects, so parsing logic is untouched.
+function wireFileUpload(fileInputEl, textareaEl, parseBtnEl){
+  fileInputEl.onchange = async (e)=>{
+    const file = e.target.files[0];
+    if(!file) return;
+    const name = file.name.toLowerCase();
+    try{
+      if(name.endsWith('.xlsx') || name.endsWith('.xls')){
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf, {type:'array'});
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        textareaEl.value = XLSX.utils.sheet_to_csv(sheet);
+        parseBtnEl.click();
+      } else {
+        const reader = new FileReader();
+        const txt = await new Promise((res,rej)=>{ reader.onload=(ev)=>res(ev.target.result); reader.onerror=rej; reader.readAsText(file); });
+        textareaEl.value = txt;
+        parseBtnEl.click();
+      }
+    }catch(err){
+      alert('Could not read that file: ' + err.message);
+    }
+    fileInputEl.value = '';
+  };
+}
+function newId(){ return 'g_' + Date.now() + '_' + Math.floor(Math.random()*1000); }
+function escapeHtml(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// In-progress paste text for each goal's "tagged investments" textarea, kept in memory (not
+// persisted to storage) so a full-card re-render triggered by an unrelated field elsewhere never
+// silently wipes out text the user is mid-typing into this textarea. Keyed by goal.id.
+const pasteDrafts = {};
+// One-shot feedback message ("N added, M skipped") for the "Parse & add" action, keyed by
+// goal.id. Set right before a render() call, consumed (read + cleared) the next time that goal's
+// investments card is built, so it shows exactly once rather than persisting on later renders.
+const invFeedback = {};
+function buildInvFeedbackMsg(added, skipped, rows){
+  if(added===0 && skipped===0) return 'Nothing to add — paste one row per line as "Label, Value".';
+  const parts = [];
+  if(added>0) parts.push(`${added} investment${added===1?'':'s'} added`);
+  if(skipped>0) parts.push(`${skipped} row${skipped===1?'':'s'} skipped — expected "Label, Value"${skipNote(rows)}`);
+  return parts.join(', ') + '.';
+}
+
+// One-time note about the annuity-due SIP formula change (2026-08-10) — dismissible, not tied to
+// exported goal data, so it doesn't show up in Export/Import JSON.
+const ANNUITY_NOTE_KEY = 'goals_annuity_note_dismissed_v1';
+
+const GOAL_CATEGORIES = ['Retirement','Child education','House/property','Healthcare/Medical','Emergency fund','Travel','Vehicle','Other'];
+
+// Category-aware inflation presets — these are assumptions, not facts, so every value here
+// is just a starting point the user sees and can override (never applied silently).
+const INFLATION_PRESET_LIST = [
+  {rate:6.5, label:'General/lifestyle', sub:'6-7%', match:['Retirement','House/property','Emergency fund','Travel','Vehicle','Other']},
+  {rate:11,  label:'Education',         sub:'10-12%', match:['Child education']},
+  {rate:9,   label:'Healthcare',        sub:'8-10%', match:['Healthcare/Medical']},
+];
+function inflationPresetForCategory(cat){
+  return INFLATION_PRESET_LIST.find(p=>p.match.includes(cat)) || INFLATION_PRESET_LIST[0];
+}
+
+// Risk-profile presets for the SIP assumed-return field — pressing one fills the (still
+// editable) field rather than locking it, so a user with a different view can type their own.
+const RISK_PROFILES = [
+  {rate:6.5,  label:'Conservative/Debt', sub:'~6-7%'},
+  {rate:8.5,  label:'Balanced',          sub:'~8-9%'},
+  {rate:11.5, label:'Aggressive/Equity', sub:'~11-12%'},
+];
+
+// Emergency fund calculator — only shown for goals in the "Emergency fund" category. Both
+// inputs (monthly expenses, months wanted) are genuinely new data this app has no other source
+// for; nothing here is derived/pulled from Net Worth or Portfolio. Default months-wanted leans
+// to the higher end of the standard 6-12 range (not the bare minimum) because this app's own
+// context is irregular/contract-based income — see MASTER_ROADMAP.md's Life Confidence pillar.
+const EF_DEFAULT_MONTHS = 9;
+const EF_MONTHS_PRESETS = [
+  {months:6,  label:'6 (minimum)'},
+  {months:9,  label:'9 (suggested)'},
+  {months:12, label:'12 (irregular income)'},
+];
+// Three-tier framing for "months currently covered" — calm/factual, not alarmist. Below ~3
+// months is treated as low regardless of the goal's own target, since even a partial buffer is
+// worth flagging; between 3 and the chosen target is "building"; at/above target is "adequate".
+function efTier(monthsCovered, monthsWanted){
+  if(monthsCovered < 3) return {color:'var(--rust)', label:'Low coverage'};
+  if(monthsCovered < monthsWanted) return {color:'var(--gold)', label:'Building coverage'};
+  return {color:'var(--green)', label:'Adequate coverage'};
+}
+
+function monthsUntil(dateStr){
+  if(!dateStr) return null;
+  const d = new Date(dateStr);
+  const today = new Date();
+  return Math.max(0, Math.round((d-today)/(1000*60*60*24*30.44)));
+}
+
+// Effective target for a goal: either the user's directly-entered target amount, or — if the
+// goal is in "calculate from today's cost" mode — the present-day cost inflated forward to the
+// target date at the chosen inflation rate. This is computed on the fly (not stored back into
+// targetAmount) so it always reflects the latest presentCost/inflationRate/targetDate inputs.
+function effectiveTarget(goal){
+  if(goal.costMode === 'inflate'){
+    const months = monthsUntil(goal.targetDate);
+    const years = months!==null ? months/12 : 0;
+    const rate = (+goal.inflationRate||0)/100;
+    const presentCost = +goal.presentCost || 0;
+    return presentCost * Math.pow(1+rate, years);
+  }
+  return +goal.targetAmount || 0;
+}
+
+// Projects a goal's outcome: current tagged corpus grows at the assumed rate, plus monthly
+// contributions compound alongside it (standard PV-growth + FV-of-annuity split, not a single
+// blended formula, so behind/ahead can be diagnosed from each component separately).
+//
+// SIP convention: annuity-due, not ordinary annuity — each month's contribution is treated as
+// invested at the START of that month (matches how Groww/ET Money-style SIP calculators compute
+// it), so the ordinary-annuity factor ((growthFactor-1)/monthlyRate) gets one extra period of
+// compounding via *(1+monthlyRate). This is a deliberate correctness fix — see PROGRESS.md for
+// before/after numbers.
+function requiredMonthlyAt(goal, annualReturnPct){
+  const currentValue = (goal.investments||[]).reduce((s,r)=>s+(+r.value||0),0);
+  const target = effectiveTarget(goal);
+  const monthsLeft = monthsUntil(goal.targetDate);
+  if(monthsLeft===null || monthsLeft<=0 || target<=0) return null;
+  const monthlyRate = annualReturnPct/12/100;
+  const growthFactor = Math.pow(1+monthlyRate, monthsLeft);
+  const fvCurrent = currentValue * growthFactor;
+  const shortfallFV = target - fvCurrent;
+  if(shortfallFV <= 0) return 0;
+  const annuityFactor = monthlyRate>0 ? ((growthFactor-1)/monthlyRate) * (1+monthlyRate) : monthsLeft;
+  return shortfallFV / annuityFactor;
+}
+
+function projectGoal(goal){
+  const currentValue = (goal.investments||[]).reduce((s,r)=>s+(+r.value||0),0);
+  const target = effectiveTarget(goal);
+  const monthsLeft = monthsUntil(goal.targetDate);
+  const annualReturn = +goal.assumedReturn || 0;
+  const monthlyRate = annualReturn/12/100;
+  const pmt = +goal.monthlyContribution || 0;
+
+  let projectedValue = currentValue;
+  let requiredMonthly = null;
+  if(monthsLeft!==null && monthsLeft>0){
+    const growthFactor = Math.pow(1+monthlyRate, monthsLeft);
+    const fvCurrent = currentValue * growthFactor;
+    const annuityFactor = monthlyRate>0 ? ((growthFactor-1)/monthlyRate) * (1+monthlyRate) : monthsLeft;
+    const fvContrib = pmt * annuityFactor;
+    projectedValue = fvCurrent + fvContrib;
+    const shortfallFV = target - fvCurrent;
+    requiredMonthly = shortfallFV > 0 ? shortfallFV / annuityFactor : 0;
+  }
+  const progressPct = target>0 ? Math.min(100, (currentValue/target)*100) : 0;
+  const onTrack = target>0 && projectedValue >= target;
+  return { currentValue, target, monthsLeft, projectedValue, requiredMonthly, progressPct, onTrack };
+}
+
+function renderGoalCard(container, goal){
+  const proj = projectGoal(goal);
+  const isExpanded = expandedGoalId === goal.id;
+  const card = document.createElement('div');
+  card.className = 'card goal-card' + (isExpanded?' expanded':'');
+
+  const statusTag = goal.targetDate
+    ? (proj.onTrack ? `<span class="tag green">On track</span>` : `<span class="tag rust">Behind</span>`)
+    : '';
+
+  card.innerHTML = `
+    <div class="goal-title-row" data-toggle>
+      <div>
+        <h3 style="margin-bottom:2px;">${goal.name || 'Untitled goal'} ${statusTag}</h3>
+        <div class="helptext">${goal.category||'General'} · Target ₹${Math.round(proj.target).toLocaleString('en-IN')} by ${goal.targetDate||'—'}</div>
+      </div>
+      <button class="btn small ghost" data-del-goal>✕</button>
+    </div>
+    <div class="progress-track"><div class="progress-fill ${goal.targetDate ? (proj.onTrack?'ontrack':'behind') : ''}" style="width:${proj.progressPct.toFixed(1)}%;"></div></div>
+    <div class="helptext">₹${Math.round(proj.currentValue).toLocaleString('en-IN')} of ₹${Math.round(proj.target).toLocaleString('en-IN')} tagged so far (${proj.progressPct.toFixed(1)}%)</div>
+    <div id="goal_body_${goal.id}" style="display:${isExpanded?'block':'none'}; margin-top:14px;"></div>
+  `;
+  container.appendChild(card);
+
+  card.querySelector('[data-toggle]').onclick = ()=>{
+    expandedGoalId = isExpanded ? null : goal.id;
+    render();
+  };
+  card.querySelector('[data-del-goal]').onclick = (e)=>{
+    e.stopPropagation();
+    if(!confirm(`Delete goal "${goal.name}"? This can't be undone.`)) return;
+    data.goals = data.goals.filter(g=>g.id!==goal.id);
+    delete pasteDrafts[goal.id];
+    delete invFeedback[goal.id];
+    saveData(); render();
+  };
+
+  if(isExpanded){
+    renderGoalBody(card.querySelector(`#goal_body_${goal.id}`), goal);
+  }
+}
+
+function renderGoalBody(container, goal){
+  // ---- Goal parameters ----
+  const paramsCard = document.createElement('div');
+  const costMode = goal.costMode === 'inflate' ? 'inflate' : 'direct';
+  const invPreset = inflationPresetForCategory(goal.category);
+  const monthsForCalc = monthsUntil(goal.targetDate);
+  const yearsForCalc = monthsForCalc!==null ? monthsForCalc/12 : null;
+  const inflatedTarget = costMode==='inflate' ? effectiveTarget(goal) : null;
+  const isEmergencyFund = goal.category === 'Emergency fund';
+
+  // Emergency fund calculator figures — computed fresh every render from goal.efMonthlyExpenses /
+  // goal.efMonthsWanted (both plain manual fields, no fallback to any other module's data).
+  const efExpenses = +goal.efMonthlyExpenses || 0;
+  const efMonthsWanted = +goal.efMonthsWanted || EF_DEFAULT_MONTHS;
+  const efRecommendedTarget = efExpenses * efMonthsWanted;
+  const efCurrentTagged = (goal.investments||[]).reduce((s,r)=>s+(+r.value||0),0);
+  const efMonthsCovered = efExpenses>0 ? efCurrentTagged/efExpenses : null;
+  const efTierInfo = efMonthsCovered!==null ? efTier(efMonthsCovered, efMonthsWanted) : null;
+
+  const inflPresetBtns = INFLATION_PRESET_LIST.map(p=>{
+    const suggested = invPreset.rate === p.rate;
+    return `<button type="button" class="btn small ghost" data-infl-preset="${p.rate}">${p.label} · ${p.sub}${suggested?' (suggested)':''}</button>`;
+  }).join('');
+  const riskPresetBtns = RISK_PROFILES.map(p=>{
+    const active = (+goal.assumedReturn === p.rate);
+    return `<button type="button" class="btn small ${active?'primary':'ghost'}" data-risk-preset="${p.rate}">${p.label} (${p.sub})</button>`;
+  }).join('');
+
+  paramsCard.innerHTML = `
+    <div class="field-row">
+      <div class="field"><label>Goal name</label><input id="g_name" value="${goal.name||''}"></div>
+      <div class="field"><label>Category</label>
+        <select id="g_cat">
+          ${GOAL_CATEGORIES.map(c=>`<option value="${c}" ${goal.category===c?'selected':''}>${c}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+
+    ${isEmergencyFund ? `
+    <div class="result-box" style="margin-bottom:14px;">
+      <div class="verdict" style="font-size:16px;">Emergency fund calculator</div>
+      <div class="verdict-detail" style="margin-bottom:10px;">Two numbers only you can supply — neither is pulled from Net Worth or Portfolio, since this app has no dedicated "liquid cash" figure anywhere else.</div>
+
+      <div class="field-row">
+        <div class="field"><label>Monthly essential expenses (₹)</label>
+          <input id="g_efexp" type="number" value="${goal.efMonthlyExpenses||''}" placeholder="e.g. 60000">
+        </div>
+      </div>
+      <div class="helptext" style="margin-bottom:10px;">Your own estimate of essential monthly spend — rent/EMI, food, utilities, insurance premiums. Not discretionary spending (travel, eating out, etc).</div>
+
+      <div class="field-row">
+        <div class="field" style="flex-basis:100%;">
+          <label>Months of coverage wanted: <strong id="ef_months_display">${efMonthsWanted}</strong></label>
+          <input id="g_efmonths" type="range" min="6" max="12" step="1" value="${efMonthsWanted}">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+            ${EF_MONTHS_PRESETS.map(p=>`<button type="button" class="btn small ${efMonthsWanted===p.months?'primary':'ghost'}" data-ef-months="${p.months}">${p.label}</button>`).join('')}
+          </div>
+          <div class="helptext" style="margin-top:6px;">Standard guidance is 6-12 months. With irregular or contract-based income, leaning toward the higher end is usually the safer call, not the generic minimum — but it's your call, adjust freely.</div>
+        </div>
+      </div>
+
+      ${efExpenses>0 ? `
+      <div class="helptext" style="margin-top:10px;">Recommended target: ₹${efExpenses.toLocaleString('en-IN')}/mo × ${efMonthsWanted} months = <strong>₹${Math.round(efRecommendedTarget).toLocaleString('en-IN')}</strong></div>
+      <button type="button" class="btn small" id="ef_use_target" style="margin-top:6px;">Use ₹${Math.round(efRecommendedTarget).toLocaleString('en-IN')} as target amount</button>
+      ${costMode==='inflate' ? `<div class="helptext" style="margin-top:4px;">This switches the target-amount mode above to "Enter amount directly" — it won't touch the inflation mode's own inputs.</div>` : ''}
+      ` : `
+      <div class="helptext" style="margin-top:10px;">Enter monthly expenses above to see a recommended target.</div>
+      `}
+
+      <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--line);">
+        <div class="helptext" style="text-transform:uppercase; letter-spacing:0.6px; margin-bottom:4px;">Months of expenses currently covered</div>
+        ${efMonthsCovered!==null ? `
+        <div style="font-family:var(--serif); font-size:26px; color:${efTierInfo.color};">${efMonthsCovered.toFixed(1)} of ${efMonthsWanted} months</div>
+        <div class="helptext">${efTierInfo.label} — based on ₹${efCurrentTagged.toLocaleString('en-IN')} tagged to this goal below, against ₹${efExpenses.toLocaleString('en-IN')}/mo.</div>
+        ` : `
+        <div class="helptext">Enter monthly expenses above to see this figure.</div>
+        `}
+        <div class="notice warn"><strong>Only tag genuinely liquid money.</strong> This figure is only as good as what's actually tagged below. Retirement-locked money (EPF/PPF) or anything not genuinely accessible on short notice shouldn't be tagged here even if it shows up in Net Worth or Portfolio — the point is true liquid coverage, not "some savings somewhere."</div>
+      </div>
+    </div>
+    ` : ''}
+
+    <div class="field-row">
+      <div class="field" style="flex-basis:100%;">
+        <label>Target amount — how do you know it?</label>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:2px;">
+          <button type="button" class="btn small ${costMode==='direct'?'primary':'ghost'}" data-cost-mode="direct">Enter amount directly</button>
+          <button type="button" class="btn small ${costMode==='inflate'?'primary':'ghost'}" data-cost-mode="inflate">Calculate from today's cost + inflation</button>
+        </div>
+      </div>
+    </div>
+
+    ${costMode==='direct' ? `
+    <div class="field-row">
+      <div class="field"><label>Target amount (₹)</label><input id="g_target" type="number" value="${goal.targetAmount||''}"></div>
+      <div class="field"><label>Target date</label><input id="g_date" type="date" value="${goal.targetDate||''}"></div>
+    </div>
+    ` : `
+    <div class="field-row">
+      <div class="field"><label>Present-day cost (₹)</label><input id="g_present" type="number" value="${goal.presentCost||''}" placeholder="e.g. 1500000"></div>
+      <div class="field"><label>Target date</label><input id="g_date" type="date" value="${goal.targetDate||''}"></div>
+    </div>
+    <div class="field-row">
+      <div class="field" style="flex-basis:100%;">
+        <label>Inflation rate assumption (%/yr)</label>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">${inflPresetBtns}</div>
+        <input id="g_infl" type="number" step="0.1" value="${goal.inflationRate||''}" placeholder="e.g. ${invPreset.rate}">
+        <div class="helptext">Suggested for "${goal.category||'Other'}": ${invPreset.label} (${invPreset.sub}) — an assumption, not a fact; adjust if you have a better estimate.</div>
+      </div>
+    </div>
+    <div class="helptext" style="margin-bottom:4px;">
+      ${yearsForCalc===null ? 'Set a target date to calculate the future cost.' :
+        !goal.inflationRate ? `Enter an inflation rate above to include inflation. Until then, the target used everywhere on this card is today's cost as-is — ₹${(+goal.presentCost||0).toLocaleString('en-IN')}, at 0% inflation — which understates what this will actually cost by the target date.` :
+        `Over ${yearsForCalc.toFixed(1)} years: today's cost ₹${(+goal.presentCost||0).toLocaleString('en-IN')} → est. future cost <strong>₹${Math.round(inflatedTarget||0).toLocaleString('en-IN')}</strong> at the target date, at ${goal.inflationRate}%/yr.`}
+    </div>
+    `}
+
+    <div class="field-row">
+      <div class="field"><label>Planned monthly contribution (₹)</label><input id="g_pmt" type="number" value="${goal.monthlyContribution||''}"></div>
+      <div class="field"><label>Assumed annual return (%)</label><input id="g_ret" type="number" step="0.1" value="${goal.assumedReturn||''}" placeholder="e.g. 8.5"></div>
+    </div>
+    <div class="field-row">
+      <div class="field" style="flex-basis:100%;">
+        <label>Or pick a risk-profile preset (fills the field above — still editable)</label>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:2px;">${riskPresetBtns}</div>
+      </div>
+    </div>
+  `;
+  container.appendChild(paramsCard);
+
+  const fieldMap = {g_name:'name', g_cat:'category', g_target:'targetAmount', g_date:'targetDate', g_pmt:'monthlyContribution', g_ret:'assumedReturn', g_present:'presentCost', g_infl:'inflationRate', g_efexp:'efMonthlyExpenses', g_efmonths:'efMonthsWanted'};
+  // Commits whatever is currently typed in any params field into `goal` right now, without
+  // waiting for that field's own blur/change event — used by bindSyncedButton() below (see its
+  // comment for why fields near preset buttons need this).
+  function syncParamsFields(){
+    Object.keys(fieldMap).forEach(id=>{
+      const el = paramsCard.querySelector('#'+id);
+      if(el) goal[fieldMap[id]] = el.value;
+    });
+  }
+  // Binds a "preset" button (cost-mode toggle, inflation preset, risk preset, Parse & add, ...)
+  // so it's reliable for BOTH pointer and keyboard activation, with no data loss and no dropped
+  // clicks:
+  //  - mousedown: e.preventDefault() blocks the browser's default focus-shift, which is what
+  //    would otherwise blur whatever field the user just typed into and fire ITS onchange (a
+  //    full saveData()+render() that replaces the whole card DOM, detaching this button before
+  //    its own click event can fire — confirmed via Playwright as a real dropped-click bug).
+  //    We still sync any in-flight field edits here as a safety net.
+  //  - click: does the actual state change + saveData()+render(). 'click' fires reliably for
+  //    pointer activation now that mousedown no longer lets an unrelated re-render detach the
+  //    button, AND fires natively for keyboard activation (Enter/Space on a focused button) —
+  //    unlike 'mousedown', which never fires for keyboard. This is what makes these buttons
+  //    keyboard-operable, not just click-operable.
+  function bindSyncedButton(btn, applyFn){
+    btn.addEventListener('mousedown', (e)=>{ e.preventDefault(); syncParamsFields(); });
+    btn.addEventListener('click', ()=>{ syncParamsFields(); applyFn(); saveData(); render(); });
+  }
+  paramsCard.querySelectorAll('[data-cost-mode]').forEach(btn=>{
+    bindSyncedButton(btn, ()=>{
+      goal.costMode = btn.dataset.costMode;
+      if(goal.costMode==='inflate' && !goal.inflationRate){
+        goal.inflationRate = String(inflationPresetForCategory(goal.category).rate);
+      }
+    });
+  });
+  paramsCard.querySelectorAll('[data-infl-preset]').forEach(btn=>{
+    bindSyncedButton(btn, ()=>{ goal.inflationRate = btn.dataset.inflPreset; });
+  });
+  paramsCard.querySelectorAll('[data-risk-preset]').forEach(btn=>{
+    bindSyncedButton(btn, ()=>{ goal.assumedReturn = btn.dataset.riskPreset; });
+  });
+  paramsCard.querySelectorAll('[data-ef-months]').forEach(btn=>{
+    bindSyncedButton(btn, ()=>{ goal.efMonthsWanted = btn.dataset.efMonths; });
+  });
+  // "Use as target amount" — fills the goal's real targetAmount + switches to direct mode. Only
+  // ever happens on this explicit click; the recommended figure is never written automatically.
+  // Recomputed from `goal` fresh inside applyFn (not the efExpenses/efRecommendedTarget render-
+  // time closure vars above) since syncParamsFields() runs first and may have just updated
+  // goal.efMonthlyExpenses/efMonthsWanted from an in-flight, not-yet-blurred edit.
+  const efUseTargetBtn = paramsCard.querySelector('#ef_use_target');
+  if(efUseTargetBtn){
+    bindSyncedButton(efUseTargetBtn, ()=>{
+      const exp = +goal.efMonthlyExpenses || 0;
+      const months = +goal.efMonthsWanted || EF_DEFAULT_MONTHS;
+      goal.targetAmount = String(Math.round(exp*months));
+      goal.costMode = 'direct';
+    });
+  }
+  // Live slider label while dragging — cosmetic only, doesn't persist until the range input's own
+  // onchange (below, via fieldMap) commits the value and triggers the real render.
+  const efMonthsSlider = paramsCard.querySelector('#g_efmonths');
+  if(efMonthsSlider){
+    efMonthsSlider.addEventListener('input', ()=>{
+      const disp = paramsCard.querySelector('#ef_months_display');
+      if(disp) disp.textContent = efMonthsSlider.value;
+    });
+  }
+  Object.keys(fieldMap).forEach(id=>{
+    const el = paramsCard.querySelector('#'+id);
+    if(!el) return;
+    // Deferred by one tick: calling render() synchronously here tears down the DOM
+    // (content.innerHTML='') while the browser is still mid-focus-shift toward whatever
+    // the user clicked/tabbed into next (e.g. the paste textarea) -- that in-flight focus
+    // transition gets interrupted, leaving nothing focused, so a click or keystroke right
+    // after this field's change can silently land nowhere. Deferring lets the browser finish
+    // moving focus first, then we rebuild -- confirmed via document.activeElement checks,
+    // not just draft-state, that this actually fixes the swallowed-focus-transition bug.
+    el.onchange = (e)=>{ goal[fieldMap[id]] = e.target.value; saveData(); setTimeout(render, 0); };
+  });
+
+  // ---- Tagged investments ----
+  const investCard = document.createElement('div');
+  investCard.className = 'card';
+  investCard.style.marginTop = '14px';
+  // Read this goal's one-shot "Parse & add" feedback (if any). NOT deleted synchronously here —
+  // removing a currently-focused, edited field elsewhere on the page (e.g. via this very render's
+  // own innerHTML replacement) can fire that field's blur/change *reentrantly*, triggering a
+  // *nested* render() before this outer one finishes. If we deleted the feedback the moment it's
+  // read, the nested pass would consume it and the real, final render (the one actually left on
+  // screen once everything settles) would find it already gone — message flashes then vanishes.
+  // Deferring the delete to a fresh task (setTimeout 0) lets every render pass within the same
+  // synchronous burst see it, and only clears it once the dust has settled — still exactly once
+  // from the user's point of view, never lost, never stuck forever.
+  const invFb = invFeedback[goal.id];
+  if(invFb !== undefined) setTimeout(()=>{ delete invFeedback[goal.id]; }, 0);
+  investCard.innerHTML = `
+    <h3>Existing investments tagged to this goal</h3>
+    <p class="helptext" style="margin-bottom:8px;">Only count holdings you've actually earmarked for this goal — the same fund can only be tagged to one goal at a time if you want the numbers to stay honest. One per line: <code>Label, Current Value</code> (either order works, and ₹/commas in the amount are fine)</p>
+    <textarea id="inv_paste" rows="2" placeholder="PPF account, 450000">${escapeHtml(pasteDrafts[goal.id]||'')}</textarea>
+    <div style="display:flex; gap:8px; align-items:center; margin-top:8px;">
+      <button class="btn small" id="inv_btn">Parse &amp; add</button>
+      <span class="helptext" style="margin:0;">or</span>
+      <button class="btn small ghost" id="inv_file_btn">Choose file (CSV/TXT/Excel)</button>
+      <input type="file" id="inv_file" accept=".csv,.txt,.xlsx,.xls" style="display:none">
+    </div>
+    <div id="inv_fb" class="helptext" style="margin:6px 0;">${invFb ? escapeHtml(invFb) : ''}</div>
+    <div id="inv_rows"></div>
+  `;
+  container.appendChild(investCard);
+
+  const pasteEl = investCard.querySelector('#inv_paste');
+  // Track the textarea's live content as the user types (not just at blur), stashed outside the
+  // persisted goal object, so a full-card re-render triggered by ANY other field elsewhere on
+  // this card (an onchange field, a preset button) rebuilds this textarea pre-filled with
+  // whatever was last typed instead of silently dropping it — confirmed via Playwright as a real
+  // data-loss bug (type into an onchange field, then move straight into this textarea).
+  pasteEl.oninput = ()=>{ pasteDrafts[goal.id] = pasteEl.value; };
+
+  const fileBtn = investCard.querySelector('#inv_file_btn');
+  fileBtn.addEventListener('mousedown', (e)=>{ e.preventDefault(); syncParamsFields(); });
+  fileBtn.addEventListener('click', ()=> investCard.querySelector('#inv_file').click());
+  wireFileUpload(investCard.querySelector('#inv_file'), investCard.querySelector('#inv_paste'), investCard.querySelector('#inv_btn'));
+
+  goal.investments = goal.investments || [];
+  function renderInvRows(){
+    const el = investCard.querySelector('#inv_rows');
+    if(goal.investments.length===0){
+      el.innerHTML = `<div class="helptext" style="padding:6px 0;">Nothing tagged yet.</div>`;
+      return;
+    }
+    const table = document.createElement('table');
+    table.className = 'day-table';
+    table.innerHTML = `<tr><th>Label</th><th>Value</th><th></th></tr>`;
+    goal.investments.forEach((r,idx)=>{
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${r.label}</td><td>₹${(+r.value||0).toLocaleString('en-IN')}</td><td><button class="btn small ghost" data-rm="${idx}">✕</button></td>`;
+      table.appendChild(tr);
+    });
+    el.innerHTML = '';
+    el.appendChild(table);
+    el.querySelectorAll('[data-rm]').forEach(btn=>{
+      btn.onclick = (e)=>{ goal.investments.splice(+e.target.dataset.rm,1); saveData(); render(); };
+    });
+  }
+  renderInvRows();
+  bindSyncedButton(investCard.querySelector('#inv_btn'), ()=>{
+    const raw = investCard.querySelector('#inv_paste').value;
+    const rows = parsePastedRows(raw, 2); // Label, Value
+    let added=0, skipped=0;
+    rows.forEach(cols=>{
+      const parsed = parseLabelValueRow(cols);
+      if(!parsed || !parsed.label){ skipped++; return; }
+      goal.investments.push(parsed);
+      added++;
+    });
+    invFeedback[goal.id] = buildInvFeedbackMsg(added, skipped, rows);
+    delete pasteDrafts[goal.id];
+  });
+
+  // ---- Projection ----
+  const proj = projectGoal(goal);
+  const projCard = document.createElement('div');
+  projCard.className = 'result-box';
+  if(!goal.targetDate || !proj.target){
+    const hint = goal.costMode==='inflate' ? 'enter a present-day cost, inflation rate and target date above' : 'enter a target amount and date above';
+    projCard.innerHTML = `<div class="verdict">Set a target</div><div class="verdict-detail">${hint} — needed to project whether you're on track.</div>`;
+  } else {
+    const targetLine = goal.costMode==='inflate'
+      ? (goal.inflationRate
+          ? `Target (inflation-adjusted): ₹${Math.round(proj.target).toLocaleString('en-IN')} — today's cost ₹${(+goal.presentCost||0).toLocaleString('en-IN')} inflated at ${goal.inflationRate}%/yr over ${(proj.monthsLeft/12).toFixed(1)} years`
+          : `Target: ₹${Math.round(proj.target).toLocaleString('en-IN')} — today's cost, no inflation rate entered yet (add one above so this reflects future prices, not today's)`)
+      : `Target: ₹${Math.round(proj.target).toLocaleString('en-IN')}`;
+    projCard.innerHTML = `
+      <div class="verdict">${proj.onTrack ? 'On track' : 'Behind — needs attention'}</div>
+      <div class="verdict-detail">${targetLine}</div>
+      <div class="verdict-detail" style="margin-top:4px;">
+        Projected value at target date: ₹${Math.round(proj.projectedValue).toLocaleString('en-IN')} vs target ₹${Math.round(proj.target).toLocaleString('en-IN')}
+        (${proj.monthsLeft} months left, assuming ${goal.assumedReturn||0}% annual return and ₹${(+goal.monthlyContribution||0).toLocaleString('en-IN')}/month contribution)
+      </div>
+      ${!proj.onTrack ? `<div class="verdict-detail" style="color:var(--rust); margin-top:8px;">To hit this target on time at ${goal.assumedReturn||0}% return, you'd need roughly ₹${Math.round(proj.requiredMonthly).toLocaleString('en-IN')}/month instead — ₹${Math.round(proj.requiredMonthly-(+goal.monthlyContribution||0)).toLocaleString('en-IN')} more than currently planned.</div>` : ''}
+      ${!(()=>{ try{ return localStorage.getItem(ANNUITY_NOTE_KEY); }catch(e){ return null; } })() ? `
+      <div class="helptext" id="annuity_note" style="margin-top:10px; padding:8px 10px; border:1px solid var(--line); border-radius:4px; display:flex; justify-content:space-between; gap:10px; align-items:flex-start;">
+        <span>We updated how monthly SIP figures are calculated to match industry-standard calculators (Groww/ET Money-style annuity-due) — projected numbers may look slightly different than before.</span>
+        <button type="button" class="btn small ghost" id="dismiss_annuity_note" style="flex-shrink:0;">Got it</button>
+      </div>
+      ` : ''}
+      <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--line);">
+        <div class="helptext" style="text-transform:uppercase; letter-spacing:0.6px; margin-bottom:6px;">Required monthly contribution by risk profile</div>
+        <table class="day-table">
+          <tr><th>Profile</th><th>Assumed return</th><th>Required monthly</th></tr>
+          ${RISK_PROFILES.map(p=>{
+            const req = requiredMonthlyAt(goal, p.rate);
+            return `<tr><td>${p.label}</td><td>${p.rate}%</td><td>${req===null?'—':'₹'+Math.round(req).toLocaleString('en-IN')+'/mo'}</td></tr>`;
+          }).join('')}
+        </table>
+        <div class="helptext" style="margin-top:6px;">Higher assumed return lowers the required monthly contribution — but comes with more risk. This isn't a recommendation to pick one profile over another.</div>
+      </div>
+    `;
+  }
+  container.appendChild(projCard);
+  const dismissNoteBtn = projCard.querySelector('#dismiss_annuity_note');
+  if(dismissNoteBtn){
+    dismissNoteBtn.onclick = ()=>{ try{ localStorage.setItem(ANNUITY_NOTE_KEY, '1'); }catch(e){} render(); };
+  }
+
+  const disclaimer = document.createElement('div');
+  disclaimer.className = 'helptext';
+  disclaimer.style.marginTop = '10px';
+  disclaimer.innerHTML = `This is an illustrative projection based on your own assumed rate of return — not a guarantee, actual returns vary. Mutual fund investments are subject to market risks; read all scheme-related documents carefully.`;
+  container.appendChild(disclaimer);
+}
+
+function render(){
+  // Capture focus before the DOM gets torn down below -- content.innerHTML='' always blurs
+  // whatever's focused (removing a focused element from the document does that unconditionally,
+  // regardless of *when* the removal happens), so a re-render triggered by one field's onchange
+  // silently steals focus from wherever the user has since clicked/tabbed to (e.g. straight into
+  // the paste textarea). Restored by id at the end of this function, once the equivalent new
+  // element exists again. Confirmed necessary even with the onchange handlers' one-tick defer
+  // (see the fieldMap loop below) -- deferring lets the browser finish its own focus-shift before
+  // this runs, but doesn't stop this rebuild from then blurring it again; only explicit
+  // save-and-restore actually keeps focus where the user put it.
+  const prevActive = document.activeElement;
+  const prevActiveId = (prevActive && prevActive.id) ? prevActive.id : null;
+  const prevSelStart = (prevActive && typeof prevActive.selectionStart === 'number') ? prevActive.selectionStart : null;
+  const prevSelEnd = (prevActive && typeof prevActive.selectionEnd === 'number') ? prevActive.selectionEnd : null;
+
+  const content = document.getElementById('content_gl');
+  content.innerHTML = '';
+
+  const header = document.createElement('div');
+  header.className = 'panel-header';
+  header.innerHTML = `
+    <div class="eyebrow">Financial OS · target, tag, track — before net worth, not after</div>
+    <h2>Goals</h2>
+    <p class="desc">Each goal: target amount and date, the investments you've actually earmarked for it, a planned monthly contribution, and whether that combination gets you there on time.</p>
+  `;
+  content.appendChild(header);
+
+  const addCard = document.createElement('div');
+  addCard.className = 'card';
+  addCard.innerHTML = `<button class="btn primary" id="add_goal_btn">+ Add a goal</button>`;
+  content.appendChild(addCard);
+  addCard.querySelector('#add_goal_btn').onclick = ()=>{
+    const g = {id:newId(), name:'New goal', category:'Other', costMode:'direct', targetAmount:'', presentCost:'', inflationRate:'', targetDate:'', monthlyContribution:'', assumedReturn:'8.5', investments:[]};
+    data.goals.push(g);
+    expandedGoalId = g.id;
+    saveData(); render();
+  };
+
+  if(data.goals.length===0){
+    const empty = document.createElement('div');
+    empty.className = 'card';
+    empty.innerHTML = `<div class="helptext">No goals yet — add one above. Common starting points: retirement corpus, a child's education fund, or a house down payment.</div>`;
+    content.appendChild(empty);
+  } else {
+    data.goals.forEach(g=>renderGoalCard(content, g));
+  }
+
+  if(prevActiveId){
+    const restored = document.getElementById(prevActiveId);
+    if(restored){
+      restored.focus();
+      if(prevSelStart !== null && typeof restored.setSelectionRange === 'function'){
+        try{ restored.setSelectionRange(prevSelStart, prevSelEnd); }catch(e){}
+      }
+    }
+  }
+}
+
+const THEME_KEY = 'itrgenie_theme';
+function applyTheme(theme){
+  document.body.dataset.theme = theme;
+  document.getElementById('themeToggleBtn').textContent = theme==='light' ? '● Dark mode' : '☀ Light mode';
+  try{ localStorage.setItem(THEME_KEY, theme); }catch(e){}
+}
+
+function exportData(){
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `goals-${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+function importData(file){
+  const reader = new FileReader();
+  reader.onload = (ev)=>{
+    try{ data = JSON.parse(ev.target.result); saveData(); render(); }
+    catch(err){ alert('Could not read that file — not valid JSON.'); }
+  };
+  reader.readAsText(file);
+}
+
+render();
+
+FA.registerModule({
+  id: 'gl',
+  label: 'Goals',
+  containerId: 'content_gl',
+  exportFn: exportData,
+  importFn: importData
+});
+})();
+</script>
+
+<!-- ===== Net Worth Dashboard — entire original <script> body, wrapped in its own IIFE. Same
+     UNCHANGED-except rules as Insurance/Loans/Goals above: render()'s getElementById('content')
+     -> getElementById('content_nw'); the 5 header-chrome wiring lines removed; exportBtn/
+     importFile handler bodies kept as named functions, registered with the shell via
+     FA.registerModule(). See financial-assistant/PROGRESS.md. -->
+<script>
+(function(){
+const STORAGE_KEY = 'networth_data_v1';
+function loadData(){
+  try{ const raw = localStorage.getItem(STORAGE_KEY); return raw ? JSON.parse(raw) : defaultData(); }
+  catch(e){ return defaultData(); }
+}
+function defaultData(){
+  return {
+    categories: {
+      investments: { label: 'Investments (equity, MF, FD, PPF, EPF)', rows: [] },
+      foreignAssets: { label: 'Foreign assets', rows: [] },
+      property: { label: 'Real estate / property', rows: [] },
+      business: { label: 'Business / partnership value', rows: [] },
+      other: { label: 'Other movable assets (vehicles, gold, etc.)', rows: [] },
+    },
+    liabilities: { label: 'Loans & liabilities', rows: [] },
+    snapshots: []  // [{date, totalAssets, totalLiabilities, netWorth}]
+  };
+}
+let data = loadData();
+function saveData(){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }catch(e){} }
+
+// 2026-08-11, THIRD ROUND (safe-by-construction rewrite). Two prior same-day fixes each patched
+// one reported failure shape while leaving the same class of silent corruption possible -- see
+// itrgenie/index.html's shared paste helpers for the full writeup (round 1's unconditional
+// whole-line regex collapse, round 2's "validated fallback" that still had no upper-bound check
+// and could fuse across a real column separator, e.g. two adjacent thousands-grouped liability
+// figures). parseLabelValueRow() (below) still tolerates either column order once a 2-column row
+// is correctly split.
+//
+// Rewrite: naive comma-split first; if it already matches what the box expects (2 for asset
+// categories, 3 for liabilities' optional trailing OutstandingAsOf date -- see
+// renderCategoryCard's isLiability param), done, no merge attempted. If it overshoots,
+// resolveThousandsMerge() enumerates every way to merge ADJACENT pieces into a span that is a
+// COMPLETE, correctly-shaped grouped number end-to-end (Indian: 1-2 digits then 2-digit groups
+// then one 3-digit group; Western: 1-3 digits then 3-digit groups) -- never a loose "both sides
+// look short" guess. A merge is only applied if EXACTLY ONE combination lands the column count on
+// expectedCols or minCols -- zero or multiple valid combinations both mean "don't guess", and the
+// row is returned empty so the caller's own `cols.length < N` check honestly skips it (see
+// itrgenie/index.html for the full design, same shared helper shape kept identical across
+// modules per this repo's self-contained-module convention).
+// 2026-08-11, ROUND 4: one fix applied, one investigated and REVERTED, on top of the round-3
+// mechanism above -- see itrgenie/index.html's shared paste helpers for the full writeup (this is
+// the same shared helper shape kept identical across modules per this repo's self-contained-module
+// convention). (1) APPLIED: a genuinely negative grouped number was never recognized as a merge
+// candidate at all -- GROUPED_WESTERN/GROUPED_INDIAN/spanValid() now accept an optional leading
+// "-" the same way they already accept ₹/$. (2) INVESTIGATED, NOT applied: a fix that made
+// resolveThousandsMerge() prefer an ordinary "complete" naive reading outright was built and
+// fuzz-tested at 60,000 trials -- it produced real silently-wrong results whenever an optional
+// field is genuinely omitted AND the remaining value is itself thousands-grouped (a naive-preferring
+// shortcut can't structurally tell that apart from a merely-coincidental collision). Reverted rather
+// than shipped partially-safe; resolveThousandsMerge() still ends in the same strict
+// "unique.length !== 1 -> don't guess" rule round 3 shipped with, unchanged -- an ordinary complete
+// row that happens to contain a coincidental mergeable pair (e.g. a share qty next to a sub-1000
+// price) is still honestly skipped as ambiguous, a known open gap, not a new regression.
+const GROUPED_WESTERN = /^-?(₹|\$)?\d{1,3}(,\d{3})+(\.\d+)?$/;        // 1,234,567 or -1,234,567.50
+const GROUPED_INDIAN  = /^-?(₹|\$)?\d{1,2}(,\d{2})*,\d{3}(\.\d+)?$/;  // 12,00,000 or -4,50,000.25
+function resolveThousandsMerge(naive, targets){
+  const n = naive.length;
+  function spanValid(i, j){
+    if(i===j) return true;
+    for(let k=i;k<j;k++){ if(!/^-?(₹|\$)?\d{1,3}$/.test(naive[k])) return false; }
+    if(!/^\d{1,3}(\.\d+)?$/.test(naive[j])) return false;
+    const joined = naive.slice(i, j+1).join(',');
+    return GROUPED_WESTERN.test(joined) || GROUPED_INDIAN.test(joined);
+  }
+  const spanEnds = [];
+  for(let i=0;i<n;i++){
+    spanEnds[i] = [];
+    for(let j=i;j<n;j++){ if(spanValid(i,j)) spanEnds[i].push(j); }
+  }
+  const targetSet = new Set(targets);
+  const maxTarget = Math.max(...targets);
+  const results = [];
+  let explored = 0;
+  const EXPLORE_CAP = 5000;
+  let capped = false;
+  (function dfs(i, acc){
+    if(capped) return;
+    if(++explored > EXPLORE_CAP){ capped = true; return; }
+    if(acc.length > maxTarget) return;
+    if(i===n){ if(targetSet.has(acc.length)) results.push(acc.slice()); return; }
+    for(const j of spanEnds[i]){
+      acc.push(naive.slice(i, j+1).join(','));
+      dfs(j+1, acc);
+      acc.pop();
+    }
+  })(0, []);
+  if(capped) return null;
+  const unique = Array.from(new Set(results.map(r=>JSON.stringify(r)))).map(s=>JSON.parse(s));
+  // ROUND 4, finding 2 -- investigated, NOT applied: see itrgenie/index.html's resolveThousandsMerge()
+  // for the full writeup. A "prefer the untouched reading when it already reaches a valid target"
+  // shortcut was tried (two versions) and re-verified with a 60,000-trial fuzz across every
+  // optional-trailing-field box in this app -- both produced real silently-wrong results (not rare
+  // edge cases) whenever an optional field is genuinely omitted and the remaining value is itself a
+  // thousands-grouped number. No purely structural rule can safely tell "coincidental collision"
+  // apart from "genuine field omission" here, so the shortcut was reverted rather than shipped
+  // partially-safe -- flagged for a properly-scoped future fix needing per-field type awareness.
+  if(unique.length !== 1) return null;
+  return unique[0].map(s=>s.replace(/,/g,''));
+}
+// Every whole count from minCols up to expectedCols is offered as a valid target, not just the
+// two endpoints -- a box with more than one independently-optional trailing field can legitimately
+// land on a count in between.
+//
+// IMPORTANT: this always runs the merge search, even when the naive split's raw piece count
+// already sits inside [minCols, expectedCols] and looks plausible on its own -- a thousands-
+// grouped number can coincidentally split a row down to a count that still lands in range while
+// fusing the wrong two fields together (see itrgenie/index.html's splitPastedLine for the
+// live-reproduced example: a genuinely grouped price landing an 8-col Portfolio row at 7 pieces,
+// "in range" for its 6-8 window, while actually misreading BuyPrice/BuyDate/CurrentPrice).
+// resolveThousandsMerge() always includes the untouched naive split itself as one candidate
+// reading, so a row with nothing to merge still resolves to the same naive result as before.
+function splitPastedLine(line, expectedCols, minCols){
+  const naive = line.split(',').map(c=>c.trim());
+  if(!expectedCols) return naive;
+  const floor = minCols || expectedCols;
+  const targets = [];
+  for(let t=floor; t<=expectedCols; t++) targets.push(t);
+  const resolved = resolveThousandsMerge(naive, targets);
+  return resolved || [];
+}
+function parsePastedRows(text, expectedCols, minCols){
+  const rows = text.split('\n').map(l=>l.trim()).filter(l=>l.length>0)
+    .map(line=>{
+      const hasTab = line.includes('\t');
+      return hasTab ? line.split('\t').map(c=>c.trim()) : splitPastedLine(line, expectedCols, minCols);
+    });
+  rows.ambiguousCount = rows.filter(r=>r.length===0).length;
+  return rows;
+}
+function skipNote(rows){
+  const n = rows && rows.ambiguousCount;
+  return n>0 ? ` (${n} of those: couldn't tell where the columns split -- try a tab-separated paste copied straight from a spreadsheet, or add a space after each comma)` : '';
+}
+function toNum(s){
+  if(s===undefined || s===null) return NaN;
+  const cleaned = String(s).replace(/[₹$,\s]/g,'');
+  if(cleaned==='') return NaN;
+  return Number(cleaned);
+}
+function escapeHtml(s){
+  return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+// Given one pasted row's cells, finds the Label and the Value regardless of which column they're
+// in. With exactly 2 columns (the documented "Label, Value" shape), whichever cell parses as a
+// non-negative number after stripping currency noise is the value -- the other is the label. If
+// both or neither cell look numeric (an accidental header row, or a row this can't confidently
+// read), returns null so the caller counts it as honestly skipped rather than misassigned. Rows
+// with more than 2 columns (liabilities' optional trailing "OutstandingAsOf" date) keep the
+// original strict "first column is Label, second is Value" assumption (currency/comma-tolerant)
+// -- picking a different column there would be guessing, not detecting. The 3rd column (when
+// present) is the OutstandingAsOf date, returned as `asOf` -- stored verbatim, not reformatted,
+// since it may be in any format (ISO, DD/MM/YYYY, etc.) and reinterpreting an ambiguous date
+// string would be guessing, not detecting (see `fmtAsOf()` below for the display-side version of
+// this same caution). Previously this 3rd column was parsed off `cols` but never actually returned
+// or stored anywhere -- fixed 2026-12-01, see PROGRESS.md.
+function parseLabelValueRow(cols){
+  if(cols.length<2) return null;
+  if(cols.length===2){
+    const aNum = toNum(cols[0]), bNum = toNum(cols[1]);
+    const aOk = !isNaN(aNum) && aNum>=0, bOk = !isNaN(bNum) && bNum>=0;
+    if(bOk && !aOk) return {label: cols[0].trim(), value: bNum};
+    if(aOk && !bOk) return {label: cols[1].trim(), value: aNum};
+    return null;
+  }
+  const value = toNum(cols[1]);
+  if(isNaN(value) || value<0) return null;
+  const asOf = (cols[2]||'').trim();
+  return asOf ? {label: cols[0].trim(), value, asOf} : {label: cols[0].trim(), value};
+}
+// Formats an OutstandingAsOf date for display. Only reformats when the stored string is
+// unambiguous ISO (YYYY-MM-DD) -- any other format (e.g. a pasted "15/06/2025") is genuinely
+// ambiguous (DD/MM vs MM/DD) to parse safely without guessing, so it's shown back exactly as
+// entered instead.
+function fmtAsOf(s){
+  if(!s) return '';
+  if(/^\d{4}-\d{2}-\d{2}$/.test(s)){
+    const dt = new Date(s+'T00:00:00');
+    if(!isNaN(dt.getTime())) return dt.toLocaleDateString('en-IN', {day:'numeric', month:'short', year:'numeric'});
+  }
+  return s;
+}
+// Single source of truth for actually pushing a row onto a category, used by BOTH the guided
+// "add one item" form and the bulk paste/upload parser below -- so a row added via one path is
+// validated and shaped identically to a row added via the other, not two divergent code paths.
+// Column disambiguation (which pasted cell is Label vs Value) still only makes sense for the
+// paste path, via parseLabelValueRow() above; this function is what happens once label/value are
+// already known, whichever path produced them.
+function addLabelValueRow(cat, rawLabel, rawValue, rawAsOf){
+  const label = String(rawLabel==null?'':rawLabel).trim();
+  const value = toNum(rawValue);
+  if(!label || isNaN(value) || value<0) return false;
+  const asOf = String(rawAsOf==null?'':rawAsOf).trim();
+  cat.rows.push(asOf ? {label, value, asOf} : {label, value});
+  return true;
+}
+// Handles CSV/TXT (read as text, unchanged) and Excel .xlsx/.xls (converted to the same
+// CSV-shaped text via the vendored SheetJS lib, same pattern as itrgenie/'s py_file/oh_file
+// and portfolio/'s holdings upload) -- either way the textarea ends up with the identical
+// "Label, Value" row shape the existing parser already expects, so parsing logic is untouched.
+function wireFileUpload(fileInputEl, textareaEl, parseBtnEl){
+  fileInputEl.onchange = async (e)=>{
+    const file = e.target.files[0];
+    if(!file) return;
+    const name = file.name.toLowerCase();
+    try{
+      if(name.endsWith('.xlsx') || name.endsWith('.xls')){
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf, {type:'array'});
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        textareaEl.value = XLSX.utils.sheet_to_csv(sheet);
+        parseBtnEl.click();
+      } else {
+        const reader = new FileReader();
+        const txt = await new Promise((res,rej)=>{ reader.onload=(ev)=>res(ev.target.result); reader.onerror=rej; reader.readAsText(file); });
+        textareaEl.value = txt;
+        parseBtnEl.click();
+      }
+    }catch(err){
+      alert('Could not read that file: ' + err.message);
+    }
+    fileInputEl.value = '';
+  };
+}
+
+function computeTotals(){
+  let totalAssets = 0;
+  const byCategory = {};
+  Object.entries(data.categories).forEach(([key,cat])=>{
+    const sum = cat.rows.reduce((s,r)=>s+(+r.value||0),0);
+    byCategory[key] = sum;
+    totalAssets += sum;
+  });
+  const totalLiabilities = data.liabilities.rows.reduce((s,r)=>s+(+r.value||0),0);
+  return { totalAssets, totalLiabilities, netWorth: totalAssets - totalLiabilities, byCategory };
+}
+
+// Guided one-item form + bulk paste/upload, side by side, for every asset category and
+// Liabilities alike -- both entry paths end up calling addLabelValueRow() (above) to actually
+// push a row, so there's one source of truth for validation, not two divergent code paths.
+// Bulk paste/CSV/Excel is kept, not replaced, but tucked behind a collapsed <details> ("advanced")
+// the same way Portfolio Tracker's guided "Add a holding" form treats its own bulk-paste box --
+// the guided form is the default-visible, low-friction path for adding one thing on a phone.
+// One realistic example per category, used in both the guided form's placeholder and the bulk
+// paste helptext -- previously every non-liability card showed the same "Axis Direct equity+MF"
+// example regardless of category, which read oddly on e.g. Foreign assets or Business cards.
+const CATEGORY_EXAMPLES = {
+  investments: 'Axis Direct equity+MF',
+  foreignAssets: 'US brokerage (Schwab)',
+  property: 'Flat in Bangalore',
+  business: 'Share in family business',
+  other: 'Gold jewellery',
+};
+function renderCategoryCard(container, key, cat, isLiability){
+  const card = document.createElement('div');
+  card.className = 'card';
+  const example = isLiability ? 'Home loan (SBI)' : (CATEGORY_EXAMPLES[key] || 'Label');
+  card.innerHTML = `
+    <h3>${cat.label}</h3>
+    <form id="addform_${key}">
+      <div class="field-row" style="margin-bottom:2px;">
+        <div class="field" style="flex:2;"><label>Label</label><input id="add_label_${key}" placeholder="${example}"></div>
+        <div class="field"><label>Value (₹)</label><input id="add_value_${key}" type="number" step="any" min="0" placeholder="e.g. 850000"></div>
+        <div class="field" style="max-width:110px; display:flex; align-items:flex-end;"><button type="submit" class="btn small primary" style="width:100%;">Add</button></div>
+      </div>
+      <div id="addfb_${key}" class="helptext" style="margin:0 0 10px; min-height:1em;"></div>
+    </form>
+    <div id="rows_${key}"></div>
+    <details class="bulk-entry">
+      <summary>Or paste/upload several at once</summary>
+      <div class="bulk-body">
+        <p class="helptext" style="margin-bottom:8px;">One per line: <code>Label, Value${isLiability?', OutstandingAsOf(optional)':''}</code> — e.g. "${example}, ${isLiability?'3200000':'850000'}"${isLiability?'':' (either column order works, and ₹/commas in the amount are fine)'}</p>
+        <textarea id="ta_${key}" rows="2" placeholder="${example}, ${isLiability?'3200000':'100000'}"></textarea>
+        <div style="display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;">
+          <button class="btn small" id="btn_${key}" type="button">Parse &amp; add</button>
+          <span class="helptext" style="margin:0;">or</span>
+          <button class="btn small ghost" id="filebtn_${key}" type="button">Choose file (CSV/TXT/Excel)</button>
+          <input type="file" id="file_${key}" accept=".csv,.txt,.xlsx,.xls" style="display:none">
+        </div>
+        <div id="fb_${key}" class="helptext" style="margin:6px 0;"></div>
+      </div>
+    </details>
+  `;
+  container.appendChild(card);
+  card.querySelector(`#filebtn_${key}`).onclick = ()=> card.querySelector(`#file_${key}`).click();
+  wireFileUpload(card.querySelector(`#file_${key}`), card.querySelector(`#ta_${key}`), card.querySelector(`#btn_${key}`));
+
+  function renderRows(){
+    const el = card.querySelector(`#rows_${key}`);
+    if(cat.rows.length===0){
+      el.innerHTML = `<div class="helptext" style="padding:6px 0;">Nothing added yet.</div>`;
+      return;
+    }
+    const table = document.createElement('table');
+    table.className = 'day-table';
+    table.innerHTML = `<tr><th>Label</th><th>Value</th><th></th></tr>`;
+    cat.rows.forEach((r,idx)=>{
+      const tr = document.createElement('tr');
+      // Liabilities rows may carry an optional OutstandingAsOf date (pasted as a 3rd column) --
+      // shown as a small note under the Label input, never for rows without one (not a
+      // placeholder/zero), and never for non-liability categories (that field doesn't exist there).
+      const asOfLine = (isLiability && r.asOf) ? `<div class="helptext" style="margin-top:2px;">as of ${escapeHtml(fmtAsOf(r.asOf))}</div>` : '';
+      tr.innerHTML = `<td><input type="text" data-editlabel="${idx}" value="${escapeHtml(r.label)}">${asOfLine}</td><td><input type="number" step="any" min="0" data-editvalue="${idx}" value="${+r.value||0}"></td><td><button class="btn small ghost" data-rm="${idx}" title="Remove this row">✕</button></td>`;
+      table.appendChild(tr);
+    });
+    el.innerHTML = '';
+    el.appendChild(table);
+    // Inline edit -- click into a cell and change it directly, rather than deleting the row and
+    // re-pasting/re-typing the whole line. Label edits that would leave it blank, and Value edits
+    // that don't parse to a number >= 0, are reverted (input reset to the last good value) instead
+    // of silently saving something invalid.
+    el.querySelectorAll('[data-editlabel]').forEach(inp=>{
+      inp.onchange = (e)=>{
+        const idx = +e.target.dataset.editlabel;
+        const r = cat.rows[idx];
+        const label = e.target.value.trim();
+        if(!label){ e.target.value = r.label; return; }
+        r.label = label;
+        saveData();
+      };
+    });
+    el.querySelectorAll('[data-editvalue]').forEach(inp=>{
+      inp.onchange = (e)=>{
+        const idx = +e.target.dataset.editvalue;
+        const r = cat.rows[idx];
+        const value = toNum(e.target.value);
+        if(isNaN(value) || value<0){ e.target.value = +r.value||0; return; }
+        r.value = value;
+        saveData(); renderSummary();
+        e.target.value = value;
+      };
+    });
+    el.querySelectorAll('[data-rm]').forEach(btn=>{
+      btn.onclick = (e)=>{ cat.rows.splice(+e.target.dataset.rm,1); saveData(); renderRows(); renderSummary(); };
+    });
+  }
+  renderRows();
+
+  // ---- Guided one-item form -- feeds the same addLabelValueRow() the bulk-paste path below uses ----
+  card.querySelector(`#addform_${key}`).onsubmit = (e)=>{
+    e.preventDefault();
+    const labelInput = card.querySelector(`#add_label_${key}`);
+    const valueInput = card.querySelector(`#add_value_${key}`);
+    const fb = card.querySelector(`#addfb_${key}`);
+    const ok = addLabelValueRow(cat, labelInput.value, valueInput.value);
+    if(ok){
+      saveData(); renderRows(); renderSummary();
+      fb.textContent = `Added "${labelInput.value.trim()}".`;
+      fb.style.color = '';
+      labelInput.value=''; valueInput.value='';
+      labelInput.focus();
+    } else {
+      fb.textContent = 'Enter a label and a value of ₹0 or more.';
+      fb.style.color = 'var(--rust)';
+    }
+  };
+
+  // ---- Bulk paste/CSV/Excel -- same addLabelValueRow() actually pushes each parsed row ----
+  card.querySelector(`#btn_${key}`).onclick = ()=>{
+    const raw = card.querySelector(`#ta_${key}`).value;
+    const rows = parsePastedRows(raw, isLiability ? 3 : 2, 2); // Label, Value[, OutstandingAsOf] (Label+Value always the floor)
+    let added=0, skipped=0;
+    rows.forEach(cols=>{
+      const parsed = parseLabelValueRow(cols);
+      if(!parsed || !addLabelValueRow(cat, parsed.label, parsed.value, parsed.asOf)){ skipped++; return; }
+      added++;
+    });
+    saveData(); renderRows(); renderSummary();
+    card.querySelector(`#fb_${key}`).textContent = `Added ${added}${skipped>0?`, skipped ${skipped}${skipNote(rows)}`:''}.`;
+    if(added>0) card.querySelector(`#ta_${key}`).value='';
+  };
+}
+
+let summaryWrap;
+function renderSummary(){
+  const t = computeTotals();
+  const catColors = ['#C9A227','#4A9B6E','#7EA8C9','#B5533C','#9B7EC9'];
+  const segs = Object.entries(t.byCategory).filter(([k,v])=>v>0);
+  const barHtml = segs.length>0 ? segs.map(([k,v],i)=>{
+    const pct = (v/t.totalAssets*100).toFixed(1);
+    return `<div class="seg" style="width:${pct}%; background:${catColors[i%catColors.length]};" title="${data.categories[k].label}: ₹${v.toLocaleString('en-IN')}">${pct>8?pct+'%':''}</div>`;
+  }).join('') : '';
+  const legendHtml = segs.map(([k,v],i)=>`<div class="item"><span class="dot" style="background:${catColors[i%catColors.length]};"></span>${data.categories[k].label}: ₹${v.toLocaleString('en-IN')}</div>`).join('');
+
+  summaryWrap.innerHTML = `
+    <div class="result-box">
+      <div class="verdict">₹${Math.round(t.netWorth).toLocaleString('en-IN')}</div>
+      <div class="verdict-detail">Net worth — ₹${t.totalAssets.toLocaleString('en-IN')} in assets, ₹${t.totalLiabilities.toLocaleString('en-IN')} in liabilities</div>
+      ${segs.length>0 ? `<div class="breakdown-bar">${barHtml}</div><div class="legend">${legendHtml}</div>` : ''}
+    </div>
+  `;
+}
+
+function renderSnapshots(container){
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `
+    <h3>Snapshot history</h3>
+    <p class="helptext" style="margin-bottom:8px;">Save today's figures periodically (monthly/quarterly) to track net worth over time — this is the only way to see a trend, since the numbers above always reflect "right now."</p>
+    <button class="btn small primary" id="snap_btn">Save today's snapshot</button>
+    <div id="snap_rows" style="margin-top:10px;"></div>
+    <div id="snap_chart"></div>
+  `;
+  container.appendChild(card);
+
+  function renderSnapRows(){
+    const el = card.querySelector('#snap_rows');
+    if(data.snapshots.length===0){
+      el.innerHTML = `<div class="helptext" style="padding:6px 0;">No snapshots yet — save one to start tracking the trend.</div>`;
+      card.querySelector('#snap_chart').innerHTML = '';
+      return;
+    }
+    const sorted = [...data.snapshots].sort((a,b)=>a.date.localeCompare(b.date));
+    const table = document.createElement('table');
+    table.className = 'day-table';
+    table.innerHTML = `<tr><th>Date</th><th>Net Worth</th><th>Assets</th><th>Liabilities</th><th></th></tr>`;
+    sorted.slice().reverse().forEach((s)=>{
+      const realIdx = data.snapshots.indexOf(s);
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${s.date}</td><td>₹${Math.round(s.netWorth).toLocaleString('en-IN')}</td><td>₹${Math.round(s.totalAssets).toLocaleString('en-IN')}</td><td>₹${Math.round(s.totalLiabilities).toLocaleString('en-IN')}</td><td><button class="btn small ghost" data-rmsnap="${realIdx}">✕</button></td>`;
+      table.appendChild(tr);
+    });
+    el.innerHTML = '';
+    el.appendChild(table);
+    el.querySelectorAll('[data-rmsnap]').forEach(btn=>{
+      btn.onclick = (e)=>{ data.snapshots.splice(+e.target.dataset.rmsnap,1); saveData(); renderSnapRows(); };
+    });
+
+    // Simple hand-drawn SVG sparkline -- no chart library, consistent with the zero-dependency rule.
+    if(sorted.length>=2){
+      const w=600,h=120,pad=10;
+      const vals = sorted.map(s=>s.netWorth);
+      const min=Math.min(...vals), max=Math.max(...vals);
+      const range = (max-min)||1;
+      const pts = sorted.map((s,i)=>{
+        const x = pad + (i/(sorted.length-1))*(w-2*pad);
+        const y = h-pad - ((s.netWorth-min)/range)*(h-2*pad);
+        return `${x},${y}`;
+      }).join(' ');
+      card.querySelector('#snap_chart').innerHTML = `
+        <svg viewBox="0 0 ${w} ${h}" style="width:100%; margin-top:10px;">
+          <polyline points="${pts}" fill="none" stroke="var(--gold)" stroke-width="2"/>
+        </svg>`;
+    } else {
+      card.querySelector('#snap_chart').innerHTML = '';
+    }
+  }
+  renderSnapRows();
+
+  card.querySelector('#snap_btn').onclick = ()=>{
+    const t = computeTotals();
+    const today = new Date().toISOString().slice(0,10);
+    const existing = data.snapshots.findIndex(s=>s.date===today);
+    const snap = {date:today, totalAssets:t.totalAssets, totalLiabilities:t.totalLiabilities, netWorth:t.netWorth};
+    if(existing>=0) data.snapshots[existing] = snap; else data.snapshots.push(snap);
+    saveData(); renderSnapRows();
+  };
+}
+
+function render(){
+  const content = document.getElementById('content_nw');
+  content.innerHTML = '';
+
+  const header = document.createElement('div');
+  header.className = 'panel-header';
+  header.innerHTML = `
+    <div class="eyebrow">Financial OS · aggregates figures you've already worked out elsewhere</div>
+    <h2>Net Worth Dashboard</h2>
+    <p class="desc">Manual entry for now — paste from wherever you currently track each figure (ITRGenie's Schedule AL for property/liabilities, your broker statements for investments). A future Portfolio Tracker connection can feed the Investments category automatically without changing anything else here.</p>
+  `;
+  content.appendChild(header);
+
+  summaryWrap = document.createElement('div');
+  content.appendChild(summaryWrap);
+  renderSummary();
+
+  const assetsHeader = document.createElement('div');
+  assetsHeader.className = 'panel-header';
+  assetsHeader.style.marginTop = '28px';
+  assetsHeader.innerHTML = `<h2 style="font-size:18px;">Assets</h2>`;
+  content.appendChild(assetsHeader);
+  Object.entries(data.categories).forEach(([key,cat])=>renderCategoryCard(content,key,cat,false));
+
+  const liabHeader = document.createElement('div');
+  liabHeader.className = 'panel-header';
+  liabHeader.style.marginTop = '28px';
+  liabHeader.innerHTML = `<h2 style="font-size:18px;">Liabilities</h2>`;
+  content.appendChild(liabHeader);
+  renderCategoryCard(content, 'liabilities', data.liabilities, true);
+
+  const snapHeader = document.createElement('div');
+  snapHeader.className = 'panel-header';
+  snapHeader.style.marginTop = '28px';
+  snapHeader.innerHTML = `<h2 style="font-size:18px;">Trend</h2>`;
+  content.appendChild(snapHeader);
+  renderSnapshots(content);
+}
+
+const THEME_KEY = 'itrgenie_theme'; // deliberately shared with ITRGenie so the theme choice is consistent across the whole Financial OS, not per-tool
+function applyTheme(theme){
+  document.body.dataset.theme = theme;
+  document.getElementById('themeToggleBtn').textContent = theme==='light' ? '● Dark mode' : '☀ Light mode';
+  try{ localStorage.setItem(THEME_KEY, theme); }catch(e){}
+}
+
+function exportData(){
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `networth-${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+// Merges a generic cross-module feed array ({category, label, value, asOf}[], see
+// MASTER_ROADMAP.md's data contract) into the existing data object, instead of replacing it.
+// Upserts by label within the matched category so re-importing after a source module's
+// numbers change updates the row in place rather than duplicating it. Rows whose _currency
+// is present and isn't 'INR' are skipped -- that field isn't part of the formal contract
+// (Portfolio Tracker adds it) but exists specifically so an unconverted foreign-currency
+// number can't be silently imported as if it were rupees.
+function mergeNetWorthFeed(feed){
+  let added=0, updated=0, skippedCurrency=0, skippedCategory=0, skippedInvalid=0;
+  feed.forEach(row=>{
+    if(!row || typeof row !== 'object'){ skippedInvalid++; return; }
+    const { category, label, value } = row;
+    if(!category || !label || isNaN(+value) || +value<0){ skippedInvalid++; return; }
+    if(row._currency !== undefined && row._currency !== 'INR'){ skippedCurrency++; return; }
+    const cat = data.categories[category];
+    if(!cat){ skippedCategory++; return; }
+    const cleanLabel = String(label).trim();
+    const existing = cat.rows.find(r=>r.label === cleanLabel);
+    if(existing){ existing.value = +value; updated++; }
+    else { cat.rows.push({label: cleanLabel, value: +value}); added++; }
+  });
+  saveData(); render();
+  const skippedTotal = skippedCurrency + skippedCategory + skippedInvalid;
+  let msg = `Feed import: ${added} row(s) added, ${updated} updated.`;
+  if(skippedTotal>0){
+    const parts = [];
+    if(skippedCurrency>0) parts.push(`${skippedCurrency} not INR-convertible`);
+    if(skippedCategory>0) parts.push(`${skippedCategory} unknown category`);
+    if(skippedInvalid>0) parts.push(`${skippedInvalid} invalid row`);
+    msg += ` ${skippedTotal} skipped (${parts.join(', ')}).`;
+  }
+  alert(msg);
+}
+
+function importData(file){
+  const reader = new FileReader();
+  reader.onload = (ev)=>{
+    let parsed;
+    try{ parsed = JSON.parse(ev.target.result); }
+    catch(err){ alert('Could not read that file — not valid JSON.'); return; }
+
+    if(Array.isArray(parsed)){
+      // A cross-module feed (e.g. Portfolio Tracker's Net Worth feed export) -- merge, don't replace.
+      mergeNetWorthFeed(parsed);
+    } else if(parsed && typeof parsed === 'object' && parsed.categories){
+      // Net Worth's own full-export shape -- restore as before, unchanged.
+      data = parsed; saveData(); render();
+    } else {
+      alert('Could not read that file — valid JSON, but not a Net Worth backup or a recognized feed.');
+    }
+  };
+  reader.readAsText(file);
+}
+
+render();
+
+FA.registerModule({
+  id: 'nw',
+  label: 'Net Worth Dashboard',
+  containerId: 'content_nw',
+  exportFn: exportData,
+  importFn: importData
+});
+})();
+</script>
+
+<!-- ===== Synthesis — entire original <script> body, wrapped in its own IIFE. Same
+     UNCHANGED-except rules as the other four modules above: render()'s getElementById('content')
+     -> getElementById('content_syn'); the themeToggleBtn onclick wiring + applyTheme(...) init
+     call removed (applyTheme's own function definition + THEME_KEY const left in place as dead
+     code, same precedent as every other module above). Synthesis has no exportBtn/importBtn/
+     importFile at all on its own standalone page (it's read-only against every other module's
+     key, by design), so FA.registerModule() is called here with no exportFn/importFn -- the
+     shell's showModule() greys out Export/Import while this tab is active. Synthesis's own
+     "↻ Refresh" button (location.reload()) is lifted to the shell's shared header instead of kept
+     here, since a full page reload isn't a per-module action to dispatch. See
+     financial-assistant/PROGRESS.md. -->
+<script>
+(function(){
+// ---------- this module's OWN storage (read/write) ----------
+// Synthesis owns exactly one small thing: a manually-entered annual income figure, needed to
+// judge insurance cover adequacy (see readInsuranceSection below for why this isn't pulled from
+// ITRGenie's profile). Everything else on this page is READ-ONLY against other modules' keys --
+// this file never calls localStorage.setItem() on any key except its own.
+const STORAGE_KEY = 'synthesis_data_v1';
+// fi: this module's own Financial Independence projection inputs (Life Confidence pillar item 2)
+// -- assetsSource picks which OTHER module's total to use (never both, see readme in the FI
+// section below for the double-counting reason), manualAssets/monthlyInvestment/expectedReturn/
+// monthlyExpenses/multiple are all plain editable numbers owned here, none silently blended.
+function defaultFI(){ return { assetsSource:'', manualAssets:'', monthlyInvestment:'', expectedReturn:'8.5', monthlyExpenses:'', multiple:'25' }; }
+// shock: Income-shock stress test inputs (Life Confidence pillar item 3) -- gapMonths is the
+// length of a modeled contract-delay/income-gap scenario (deliberately NO default -- see the
+// render function below), bufferSource picks which buffer figure to use (never summed against a
+// second source), manualBuffer backs the manual-entry option. All plain editable values owned here.
+function defaultShock(){ return { gapMonths:'', bufferSource:'', manualBuffer:'' }; }
+function defaultData(){ return { annualIncome: '', fi: defaultFI(), shock: defaultShock() }; }
+function loadData(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const d = raw ? JSON.parse(raw) : defaultData();
+    d.fi = Object.assign(defaultFI(), d.fi||{}); // fills in any FI sub-fields missing from older saves
+    d.shock = Object.assign(defaultShock(), d.shock||{}); // same, for older saves without the shock sub-object
+    return d;
+  }
+  catch(e){ return defaultData(); }
+}
+let data = loadData();
+function saveData(){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }catch(e){} }
+
+// ---------- read-only access to every other module's data ----------
+// Same-origin localStorage means every module's key is already readable from here (all modules
+// deploy under the one github.io origin) -- no export/import handshake needed for a read view.
+// This function is the ONLY place this file touches another module's key, and it only ever reads.
+function readModuleData(key){
+  try{ const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; }
+  catch(e){ return null; }
+}
+const nwData = readModuleData('networth_data_v1');
+const goalsData = readModuleData('goals_data_v1');
+const portfolioData = readModuleData('portfolio_data_v1');
+const loansData = readModuleData('loans_data_v1');
+const insuranceData = readModuleData('insurance_data_v1');
+
+// One-time convenience: if this module has never had an income figure entered, but Insurance
+// Tracker already has one (real user-entered data, not a guess), prefill from it -- still saved
+// into Synthesis's OWN key, still fully editable, never read again once this module has its own
+// value. Never touches insurance_data_v1.
+let incomeWasPrefilled = false;
+if((data.annualIncome===''||data.annualIncome===undefined||data.annualIncome===null) && insuranceData && insuranceData.annualIncome){
+  data.annualIncome = insuranceData.annualIncome;
+  incomeWasPrefilled = true;
+  saveData();
+}
+
+// Same one-time-convenience-prefill pattern for the two FI inputs that have a plausible source
+// elsewhere in the app: monthly investment (sum of Goals' own planned monthlyContribution values)
+// and monthly expenses (an Emergency-fund goal's own efMonthlyExpenses, if one was ever entered --
+// see MASTER_ROADMAP.md's Life Confidence pillar item 2 for why this is a SUGGESTED default only,
+// not treated as a verified "total spend" figure). Both stay fully editable afterward, and a
+// "use this" link in the card lets the user re-pull the live figure later if it's changed --
+// findEFGoalWithExpenses() is declared further down but hoisted, same as other functions here.
+function findEFGoalWithExpenses(){
+  if(!goalsHasData(goalsData)) return null;
+  return goalsData.goals.find(g=>g.category==='Emergency fund' && (+g.efMonthlyExpenses||0)>0) || null;
+}
+const goalsMonthlyTotal = goalsHasData(goalsData) ? goalsData.goals.reduce((s,g)=>s+(+g.monthlyContribution||0),0) : 0;
+const efGoalForFI = findEFGoalWithExpenses();
+if((data.fi.monthlyInvestment===''||data.fi.monthlyInvestment===undefined||data.fi.monthlyInvestment===null) && goalsMonthlyTotal>0){
+  data.fi.monthlyInvestment = goalsMonthlyTotal;
+  saveData();
+}
+if((data.fi.monthlyExpenses===''||data.fi.monthlyExpenses===undefined||data.fi.monthlyExpenses===null) && efGoalForFI){
+  data.fi.monthlyExpenses = +efGoalForFI.efMonthlyExpenses;
+  saveData();
+}
+
+// ---------- formatting helpers ----------
+function fmtINR(v){ return (v===null||v===undefined||isNaN(v)) ? '—' : '₹' + Math.round(v).toLocaleString('en-IN'); }
+function fmtDate(d){
+  if(!d) return '—';
+  const dt = (d instanceof Date) ? d : new Date(d);
+  if(isNaN(dt.getTime())) return '—';
+  return dt.toLocaleDateString('en-IN', {day:'numeric', month:'short', year:'numeric'});
+}
+function addMonths(date, months){ const d = new Date(date); d.setMonth(d.getMonth() + Math.round(months)); return d; }
+const CAT_COLORS = ['#C9A227','#4A9B6E','#7EA8C9','#B5533C','#9B7EC9','#6BA5A0'];
+// Same Conservative/Balanced/Aggressive presets goals/index.html defines for its SIP assumed-
+// return field -- copied verbatim (not referenced cross-file, per this app's self-containment
+// convention) so the Financial Independence card's return-rate presets stay consistent with Goals.
+const RISK_PROFILES = [
+  {rate:6.5,  label:'Conservative/Debt', sub:'~6-7%'},
+  {rate:8.5,  label:'Balanced',          sub:'~8-9%'},
+  {rate:11.5, label:'Aggressive/Equity', sub:'~11-12%'},
+];
+
+// ============================================================
+// NET WORTH -- reads networth_data_v1 ({categories:{...}, liabilities:{...}, snapshots:[...]})
+// ============================================================
+function netWorthHasData(nw){
+  if(!nw) return false;
+  const anyRows = Object.values(nw.categories||{}).some(c=>(c.rows||[]).length>0) || ((nw.liabilities&&nw.liabilities.rows)||[]).length>0;
+  const anySnap = (nw.snapshots||[]).length>0;
+  return anyRows || anySnap;
+}
+// Same totals math as networth/index.html's computeTotals() -- current totals are computed live
+// from entered assets/liabilities, not just the last saved snapshot, so this stays accurate even
+// if the user hasn't clicked "save snapshot" recently.
+function computeNetWorthTotals(nw){
+  let totalAssets = 0;
+  const byCategory = {};
+  Object.entries(nw.categories||{}).forEach(([key,cat])=>{
+    const sum = (cat.rows||[]).reduce((s,r)=>s+(+r.value||0),0);
+    byCategory[key] = { label: cat.label, value: sum };
+    totalAssets += sum;
+  });
+  const totalLiabilities = ((nw.liabilities&&nw.liabilities.rows)||[]).reduce((s,r)=>s+(+r.value||0),0);
+  return { totalAssets, totalLiabilities, netWorth: totalAssets - totalLiabilities, byCategory };
+}
+function renderNetWorthCard(container){
+  const card = document.createElement('div');
+  card.className = 'card';
+  if(!netWorthHasData(nwData)){
+    card.innerHTML = `<h3>Net worth</h3>
+      <div class="empty-state">
+        <p>No net worth data yet — add your assets and liabilities to see a total here.</p>
+        <a class="btn small" href="../networth/">Add in Net Worth Dashboard →</a>
+      </div>`;
+    container.appendChild(card);
+    return;
+  }
+  const t = computeNetWorthTotals(nwData);
+  const snaps = [...(nwData.snapshots||[])].sort((a,b)=>a.date.localeCompare(b.date));
+  let trendHtml = '';
+  if(snaps.length>=2){
+    const first = snaps[0], last = snaps[snaps.length-1];
+    const delta = last.netWorth - first.netWorth;
+    const sign = delta>=0 ? '+' : '';
+    const color = delta>=0 ? 'var(--green)' : 'var(--rust)';
+    trendHtml = `<div class="stat-note" style="color:${color};">${sign}${fmtINR(delta)} since ${fmtDate(first.date)} (${snaps.length} snapshots)</div>`;
+  } else if(snaps.length===1){
+    trendHtml = `<div class="stat-note">Only one snapshot saved (${fmtDate(snaps[0].date)}) — save another later to see a trend.</div>`;
+  } else {
+    trendHtml = `<div class="stat-note">No snapshots saved yet — total below is computed live from entered assets/liabilities. Save a snapshot in Net Worth Dashboard to start a trend.</div>`;
+  }
+  let sparkHtml = '';
+  if(snaps.length>=2){
+    const w=560, h=60, pad=6;
+    const vals = snaps.map(s=>s.netWorth);
+    const min = Math.min(...vals), max = Math.max(...vals);
+    const range = (max-min)||1;
+    const pts = snaps.map((s,i)=>{
+      const x = pad + (i/(snaps.length-1))*(w-2*pad);
+      const y = h-pad - ((s.netWorth-min)/range)*(h-2*pad);
+      return `${x},${y}`;
+    }).join(' ');
+    sparkHtml = `<svg class="sparkline" viewBox="0 0 ${w} ${h}"><polyline points="${pts}" fill="none" stroke="var(--gold)" stroke-width="2"/></svg>`;
+  }
+  const segs = Object.entries(t.byCategory).filter(([k,c])=>c.value>0);
+  const barHtml = segs.length>0 ? segs.map(([k,c],i)=>{
+    const pct = (c.value/t.totalAssets*100).toFixed(1);
+    return `<div class="seg" style="width:${pct}%; background:${CAT_COLORS[i%CAT_COLORS.length]};" title="${c.label}: ${fmtINR(c.value)}">${pct>8?pct+'%':''}</div>`;
+  }).join('') : '';
+  const legendHtml = segs.map(([k,c],i)=>`<div class="item"><span class="dot" style="background:${CAT_COLORS[i%CAT_COLORS.length]};"></span>${c.label}: ${fmtINR(c.value)}</div>`).join('');
+  card.innerHTML = `
+    <h3>Net worth</h3>
+    <div class="card-sub">From Net Worth Dashboard</div>
+    <div class="stat-grid">
+      <div class="stat-tile accent"><div class="stat-label">Net worth</div><div class="stat-value">${fmtINR(t.netWorth)}</div>${trendHtml}</div>
+      <div class="stat-tile"><div class="stat-label">Total assets</div><div class="stat-value">${fmtINR(t.totalAssets)}</div></div>
+      <div class="stat-tile"><div class="stat-label">Total liabilities</div><div class="stat-value">${fmtINR(t.totalLiabilities)}</div></div>
+    </div>
+    ${sparkHtml}
+    ${segs.length>0 ? `<div class="breakdown-bar">${barHtml}</div><div class="legend">${legendHtml}</div>` : ''}
+  `;
+  container.appendChild(card);
+}
+
+// ============================================================
+// CONCENTRATION CHECK -- whole-net-worth level, reads networth_data_v1's category totals
+// (via computeNetWorthTotals() above). Deliberately separate from Portfolio Tracker's own
+// "Diversification check" card, which only sees Portfolio's own holdings -- this looks one
+// level up, across ALL of net worth: investments, foreign assets, property, business, other.
+//
+// Explicitly NOT summed against Portfolio's tracked value: Net Worth's `investments` category is
+// manual-entry-only (no live sync from Portfolio Tracker), so a user who's kept both updated may
+// have the same holdings entered in both places -- adding "Net Worth's investments total" +
+// "Portfolio's tracked value" would double-count. This check only ever uses Net Worth's OWN
+// category totals against ITS OWN total assets figure -- never blended with another module's
+// number, same principle the Financial independence card above already applies to its own
+// assets-source picker.
+//
+// Two independent, threshold-based, descriptive-only signals:
+//
+// 1) CATEGORY DOMINANCE -- is net worth mostly resting on one category?
+//    Portfolio's own top-2-holdings check uses a 50% threshold ("half your value in two names").
+//    That number does NOT carry over unchanged to a category-level check, and re-deriving it here
+//    matters: an individual holding and a net-worth CATEGORY carry different risk shapes.
+//    Portfolio's 50% applies across potentially dozens of individual, freely-choosable positions
+//    -- even a modestly diversified portfolio (5-10 holdings) comfortably clears well under 50%
+//    in its top 2, so crossing that line really does signal a choice to concentrate. Net worth has
+//    only ~5 broad categories, and for an ordinary household one of them -- typically Property --
+//    is EXPECTED to be large: a primary residence commonly represents 30-60%+ of a household's net
+//    worth for years, especially before investments have compounded for decades. That's a normal
+//    structural feature of how a balance sheet builds up (buy a house, then build investments),
+//    not itself a warning sign the way "half your portfolio is two stocks" is. Applying Portfolio's
+//    50% line here would flag most ordinary net-worth profiles as "concentrated" and cry wolf,
+//    undermining the one signal this check actually exists to give.
+//    The real risk worth naming is narrower: "if THIS category's value fell sharply, or became
+//    temporarily inaccessible, is there meaningfully anything else backing my net worth?" That
+//    only becomes a genuine concern once one category is overwhelmingly dominant -- roughly
+//    three-quarters or more of the total, past which there genuinely isn't a second leg to stand
+//    on. 70% is chosen for that reason: high enough that an ordinary "my house is my biggest
+//    asset" profile at, say, 45-55% doesn't trip it, but it still catches real cases (matches this
+//    feature's own motivating example -- "72% of net worth in Real estate / property").
+//    Gated the same way Portfolio's own check gates its top-2 line (only evaluated once there are
+//    >=3 priced holdings): here, only evaluated once at least 2 categories have nonzero value. With
+//    only 1 category ever entered, "100% is in that category" is true by construction (nothing
+//    else has been entered yet), not evidence of real concentration -- flagging it would be a false
+//    positive on an incomplete data-entry state, not a genuine risk finding.
+//
+// 2) LIQUIDITY MIX -- descriptive, NOT a threshold flag (per the Emergency Fund Adequacy
+//    calculator's own established framing in goals/index.html: "true liquid coverage, not 'some
+//    savings somewhere'"). Investments + Other are treated as typically accessible; Property +
+//    Business as typically locked up. Foreign assets are deliberately left OUT of both buckets --
+//    that category could be a foreign brokerage/ETF holding (liquid) or overseas property
+//    (illiquid), and Net Worth's data model doesn't ask which, so classifying it either way here
+//    would be guessing, against this app's "real data over guesses" rule; shown as its own
+//    separate, unclassified figure instead.
+//    Explicitly framed as an UPPER BOUND, not a precise figure: Net Worth's own `investments`
+//    category (confirmed by reading networth/index.html's category label directly:
+//    "Investments (equity, MF, FD, PPF, EPF)") bundles genuinely liquid holdings (FDs, liquid
+//    funds, direct equity) together with retirement-locked money (EPF/PPF) in one number -- the
+//    exact same limitation goals/PROGRESS.md's 2026-08-10 Emergency Fund Adequacy entry already
+//    documents as the reason that feature needed a manual liquidity judgment instead of an
+//    auto-derived one. So the real accessible share of net worth is likely LOWER than the
+//    "typically liquid" figure shown here, never higher -- stated explicitly in-card rather than
+//    implying more precision than the underlying category data supports.
+// ============================================================
+const CONCENTRATION_CATEGORY_PCT_THRESHOLD = 70;
+
+function computeNWConcentration(nw){
+  const t = computeNetWorthTotals(nw);
+  const cats = Object.entries(t.byCategory)
+    .map(([key,c])=>({ key, label:c.label, value:c.value }))
+    .filter(c=>c.value>0);
+  const totalAssets = t.totalAssets;
+  const nonZeroCount = cats.length;
+  const dominant = cats.length>0 ? cats.reduce((a,b)=> b.value>a.value ? b : a) : null;
+  const dominantPct = (dominant && totalAssets>0) ? (dominant.value/totalAssets*100) : 0;
+
+  const liquidKeys = ['investments','other'];
+  const illiquidKeys = ['property','business'];
+  const byCat = t.byCategory;
+  const liquidTotal = liquidKeys.reduce((s,k)=>s+((byCat[k]&&byCat[k].value)||0),0);
+  const illiquidTotal = illiquidKeys.reduce((s,k)=>s+((byCat[k]&&byCat[k].value)||0),0);
+  const foreignTotal = (byCat.foreignAssets && byCat.foreignAssets.value) || 0;
+  const liquidPct = totalAssets>0 ? liquidTotal/totalAssets*100 : 0;
+  const illiquidPct = totalAssets>0 ? illiquidTotal/totalAssets*100 : 0;
+  const foreignPct = totalAssets>0 ? foreignTotal/totalAssets*100 : 0;
+
+  return { totalAssets, cats, nonZeroCount, dominant, dominantPct,
+    liquidTotal, illiquidTotal, foreignTotal, liquidPct, illiquidPct, foreignPct };
+}
+
+function renderConcentrationCard(container){
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `<h3>Concentration check</h3><div class="card-sub">Whole-net-worth view — how your total splits across categories, not just Portfolio's own holdings.</div>`;
+  container.appendChild(card);
+
+  if(!netWorthHasData(nwData)){
+    card.innerHTML += `<div class="empty-state">
+        <p>No net worth data yet — add your assets to see a concentration check here.</p>
+        <a class="btn small" href="../networth/">Add in Net Worth Dashboard →</a>
+      </div>`;
+    return;
+  }
+
+  const c = computeNWConcentration(nwData);
+  if(c.totalAssets<=0){
+    card.innerHTML += `<div class="helptext">No positive asset value entered yet — add at least one asset category in Net Worth Dashboard to see a concentration check here.</div>`;
+    return;
+  }
+
+  if(c.nonZeroCount===1){
+    card.innerHTML += `<div class="helptext">Only one category has data entered so far (${c.dominant.label}) — that's currently 100% of your total tracked assets, but that reflects what's been entered so far, not genuine concentration yet. Add other categories (property, investments, business, etc.) in Net Worth Dashboard for a meaningful check.</div>`;
+  } else if(c.dominantPct>=CONCENTRATION_CATEGORY_PCT_THRESHOLD){
+    card.innerHTML += `<div class="notice warn"><strong>${c.dominantPct.toFixed(0)}%</strong> of your total tracked assets is in ${c.dominant.label} — if that category's value fell, or became hard to access, there isn't much else behind your total. (This is a share of assets, not net worth — if you're carrying meaningful liabilities against this category, e.g. a mortgage, your real exposure relative to your net worth is higher than this percentage.)</div>`;
+  } else {
+    card.innerHTML += `<div class="helptext" style="color:var(--green);">No concentration flags right now — no single category dominates your total tracked assets.</div>`;
+  }
+
+  card.innerHTML += `
+    <div class="section-title" style="margin-top:18px;">Liquidity mix</div>
+    <div class="stat-grid">
+      <div class="stat-tile"><div class="stat-label">Typically liquid</div><div class="stat-value">${c.liquidPct.toFixed(0)}%</div><div class="stat-note">${fmtINR(c.liquidTotal)} — Investments + Other</div></div>
+      <div class="stat-tile"><div class="stat-label">Typically illiquid</div><div class="stat-value">${c.illiquidPct.toFixed(0)}%</div><div class="stat-note">${fmtINR(c.illiquidTotal)} — Property + Business</div></div>
+      ${c.foreignTotal>0 ? `<div class="stat-tile"><div class="stat-label">Foreign assets</div><div class="stat-value">${c.foreignPct.toFixed(0)}%</div><div class="stat-note">${fmtINR(c.foreignTotal)} — not classified either way</div></div>` : ''}
+    </div>
+    <div class="helptext">Investments + Other are treated as typically accessible; Property + Business as typically locked up. Foreign assets aren't counted in either bucket — that category could be a foreign brokerage holding (liquid) or overseas property (illiquid), and Net Worth's own data model doesn't ask which.</div>
+    <div class="helptext" style="margin-top:6px;"><strong>Treat "typically liquid" as an upper bound, not a precise figure.</strong> Net Worth's own Investments category bundles genuinely liquid holdings (FDs, liquid funds, direct equity) together with retirement-locked money (EPF/PPF) — the same limitation already noted in Goals' Emergency Fund calculator. Your real accessible share of net worth is likely lower than the figure above, not higher.</div>
+    <div class="helptext" style="margin-top:6px;">Descriptive only, based on your current Net Worth entries — not investment advice, and not a recommendation to buy, sell, or restructure anything.</div>
+  `;
+}
+
+// ============================================================
+// GOALS -- reads goals_data_v1 ({goals:[{id,name,category,targetAmount,targetDate,
+//   monthlyContribution,assumedReturn,investments:[{label,value}]}]})
+// ============================================================
+// Identical math to goals/index.html's projectGoal() -- kept in lockstep with that module
+// rather than a paraphrase, since the two need to agree on what "on track" means.
+//
+// Fixed 2026-12-01: this copy had drifted from goals/index.html's SIP convention. goals/index.html
+// switched its own projectGoal() to annuity-due (each month's contribution compounds as if invested
+// at the START of that month -- an extra *(1+monthlyRate) period vs. the ordinary-annuity formula)
+// on 2026-08-10, but this copy was never updated to match -- a real, documented drift (see
+// MASTER_ROADMAP.md's 2026-08-10/08-11 entries and this file's own Known gaps list). Fixed by
+// copying the corrected annuityFactor line verbatim from goals/index.html's current projectGoal();
+// everything else in this function (target/monthsLeft computation) is unchanged, since the
+// documented drift was specifically about the SIP formula, not the target/date math. See
+// synthesis/PROGRESS.md's 2026-12-01 entry for the hand-traced verification against Goals itself.
+//
+// Fixed 2026-12-01 (second fix, same day): `target` is now run through `effectiveTarget()`, copied
+// verbatim from goals/index.html (which also needs its own `monthsUntil()` helper, copied verbatim
+// alongside it) -- goals/index.html's own projectGoal() has always done this, but this copy never
+// did, so a goal in "calculate from today's cost" mode (costMode==='inflate', using presentCost +
+// inflationRate instead of a directly-entered targetAmount) was getting target=0 here, understating
+// its real inflation-adjusted target. See synthesis/PROGRESS.md's 2026-12-01 entry for the
+// hand-traced verification against Goals itself.
+function monthsUntil(dateStr){
+  if(!dateStr) return null;
+  const d = new Date(dateStr);
+  const today = new Date();
+  return Math.max(0, Math.round((d-today)/(1000*60*60*24*30.44)));
+}
+function effectiveTarget(goal){
+  if(goal.costMode === 'inflate'){
+    const months = monthsUntil(goal.targetDate);
+    const years = months!==null ? months/12 : 0;
+    const rate = (+goal.inflationRate||0)/100;
+    const presentCost = +goal.presentCost || 0;
+    return presentCost * Math.pow(1+rate, years);
+  }
+  return +goal.targetAmount || 0;
+}
+function projectGoal(goal){
+  const currentValue = (goal.investments||[]).reduce((s,r)=>s+(+r.value||0),0);
+  const target = effectiveTarget(goal);
+  const targetDate = goal.targetDate ? new Date(goal.targetDate) : null;
+  const today = new Date();
+  const monthsLeft = targetDate ? Math.max(0, Math.round((targetDate-today)/(1000*60*60*24*30.44))) : null;
+  const annualReturn = +goal.assumedReturn || 0;
+  const monthlyRate = annualReturn/12/100;
+  const pmt = +goal.monthlyContribution || 0;
+  let projectedValue = currentValue;
+  if(monthsLeft!==null && monthsLeft>0){
+    const growthFactor = Math.pow(1+monthlyRate, monthsLeft);
+    const fvCurrent = currentValue * growthFactor;
+    const annuityFactor = monthlyRate>0 ? ((growthFactor-1)/monthlyRate) * (1+monthlyRate) : monthsLeft;
+    const fvContrib = pmt * annuityFactor;
+    projectedValue = fvCurrent + fvContrib;
+  }
+  const progressPct = target>0 ? Math.min(100, (currentValue/target)*100) : 0;
+  const onTrack = target>0 && projectedValue >= target;
+  return { currentValue, target, monthsLeft, projectedValue, progressPct, onTrack };
+}
+function goalsHasData(g){ return !!(g && Array.isArray(g.goals) && g.goals.length>0); }
+function renderGoalsCard(container){
+  const card = document.createElement('div');
+  card.className = 'card';
+  if(!goalsHasData(goalsData)){
+    card.innerHTML = `<h3>Goal progress</h3>
+      <div class="empty-state">
+        <p>No goals set up yet — add a goal to track progress toward it here.</p>
+        <a class="btn small" href="../goals/">Add in Goals →</a>
+      </div>`;
+    container.appendChild(card);
+    return;
+  }
+  const goals = goalsData.goals.map(g=>({ g, proj: projectGoal(g) }));
+  // Gated on proj.target>0 (via effectiveTarget()), not raw g.targetAmount, so an inflation-adjusted
+  // goal (costMode==='inflate', no targetAmount entered) is correctly counted once it has a real
+  // computed target -- fixed 2026-12-01, see PROGRESS.md.
+  const withDate = goals.filter(x=>x.g.targetDate && x.proj.target>0);
+  const onTrack = withDate.filter(x=>x.proj.onTrack).length;
+  const behind = withDate.length - onTrack;
+  const totalTagged = goals.reduce((s,x)=>s+x.proj.currentValue,0);
+  // Emergency-fund-category goals carry a second, more specific "peace of mind" figure — months
+  // of essential expenses currently covered — computed here the same way goals/index.html's own
+  // calculator does (currentValue / monthly expenses), reusing this goal's own tagged-investments
+  // total (proj.currentValue) rather than inventing a separate liquidity classification. Only
+  // shows once the user has actually entered efMonthlyExpenses there; otherwise silent (no
+  // fabricated figure).
+  function efCoverageLine(g, proj){
+    if(g.category!=='Emergency fund') return '';
+    const exp = +g.efMonthlyExpenses || 0;
+    if(exp<=0) return '';
+    const months = +g.efMonthsWanted || 9;
+    const covered = proj.currentValue/exp;
+    const color = covered<3 ? 'var(--rust)' : covered<months ? 'var(--gold)' : 'var(--green)';
+    return `<div class="item-row-sub" style="color:${color}; margin-top:2px;">Emergency fund: ${covered.toFixed(1)} of ${months} months covered</div>`;
+  }
+  const rows = goals.map(({g,proj})=>{
+    const statusTag = (g.targetDate && proj.target>0)
+      ? (proj.onTrack ? `<span class="tag green">On track</span>` : `<span class="tag rust">Behind</span>`)
+      : `<span class="tag muted">No target set</span>`;
+    return `
+      <div class="item-row">
+        <div class="item-row-head">
+          <div class="item-row-title">${g.name || 'Untitled goal'} ${statusTag}</div>
+          <div class="item-row-figure">${fmtINR(proj.currentValue)} ${proj.target>0 ? `of ${fmtINR(proj.target)}` : ''}</div>
+        </div>
+        <div class="progress-track"><div class="progress-fill ${g.targetDate ? (proj.onTrack?'ontrack':'behind') : ''}" style="width:${proj.progressPct.toFixed(1)}%;"></div></div>
+        <div class="item-row-sub">${g.category||'General'}${g.targetDate ? ` · target ${fmtDate(g.targetDate)}` : ' · no target date set'}</div>
+        ${efCoverageLine(g, proj)}
+      </div>`;
+  }).join('');
+  card.innerHTML = `
+    <h3>Goal progress</h3>
+    <div class="card-sub">From Goals</div>
+    <div class="stat-grid">
+      <div class="stat-tile accent"><div class="stat-label">On track</div><div class="stat-value">${onTrack} of ${withDate.length}</div>${withDate.length<goals.length ? `<div class="stat-note">${goals.length-withDate.length} goal(s) missing a target date/amount, not assessed</div>`:''}</div>
+      <div class="stat-tile"><div class="stat-label">Behind</div><div class="stat-value" style="${behind>0?'color:var(--rust);':''}">${behind}</div></div>
+      <div class="stat-tile"><div class="stat-label">Total tagged so far</div><div class="stat-value">${fmtINR(totalTagged)}</div></div>
+    </div>
+    ${rows}
+  `;
+  container.appendChild(card);
+}
+
+// ============================================================
+// PORTFOLIO -- reads portfolio_data_v1 ({accounts:[...], holdings:[...], fx:{usdInr,asOf}})
+// ============================================================
+function portfolioHasData(p){ return !!(p && Array.isArray(p.holdings) && p.holdings.length>0); }
+function accountOfP(pData, brokerId){
+  return (pData.accounts||[]).find(a=>a.id===brokerId) || {id:brokerId, name:brokerId, country:'IN', currency:'INR'};
+}
+function toINR_P(pData, amount, currency){
+  if(currency==='INR') return amount;
+  const rate = parseFloat(pData.fx && pData.fx.usdInr);
+  if(!rate || rate<=0) return null;
+  return amount*rate;
+}
+// Same math as portfolio/index.html's computeHoldingMetrics() + computePortfolio().
+function computePortfolioTotals(pData){
+  let totalCostINR = 0, totalValueINR = 0, unconvertedCount = 0;
+  const byAssetType = {};
+  (pData.holdings||[]).forEach(h=>{
+    const acc = accountOfP(pData, h.broker);
+    const qty = +h.qty || 0;
+    const buyPrice = +h.buyPrice || 0;
+    const hasCurrentPrice = h.currentPrice!=='' && h.currentPrice!==null && h.currentPrice!==undefined && !isNaN(+h.currentPrice);
+    const currentPrice = hasCurrentPrice ? +h.currentPrice : buyPrice;
+    const costBasis = qty*buyPrice, currentValue = qty*currentPrice;
+    const costINR = toINR_P(pData, costBasis, acc.currency);
+    const valINR = toINR_P(pData, currentValue, acc.currency);
+    if(costINR===null || valINR===null){ unconvertedCount++; return; }
+    totalCostINR += costINR; totalValueINR += valINR;
+    byAssetType[h.assetType||'Other'] = (byAssetType[h.assetType||'Other']||0) + valINR;
+  });
+  const gainINR = totalValueINR - totalCostINR;
+  const gainPct = totalCostINR>0 ? (gainINR/totalCostINR*100) : 0;
+  return { totalCostINR, totalValueINR, gainINR, gainPct, byAssetType, unconvertedCount };
+}
+function renderPortfolioCard(container){
+  const card = document.createElement('div');
+  card.className = 'card';
+  if(!portfolioHasData(portfolioData)){
+    card.innerHTML = `<h3>Portfolio performance</h3>
+      <div class="empty-state">
+        <p>No holdings tracked yet — add your holdings to see value and allocation here.</p>
+        <a class="btn small" href="../portfolio/">Add in Portfolio Tracker →</a>
+      </div>`;
+    container.appendChild(card);
+    return;
+  }
+  const p = computePortfolioTotals(portfolioData);
+  const gainColor = p.gainINR>=0 ? 'var(--green)' : 'var(--rust)';
+  const gainSign = p.gainINR>=0 ? '+' : '';
+  const segs = Object.entries(p.byAssetType).filter(([k,v])=>v>0);
+  const barHtml = segs.length>0 ? segs.map(([k,v],i)=>{
+    const pct = (v/p.totalValueINR*100).toFixed(1);
+    return `<div class="seg" style="width:${pct}%; background:${CAT_COLORS[i%CAT_COLORS.length]};" title="${k}: ${fmtINR(v)}">${pct>8?pct+'%':''}</div>`;
+  }).join('') : '';
+  const legendHtml = segs.map(([k,v],i)=>`<div class="item"><span class="dot" style="background:${CAT_COLORS[i%CAT_COLORS.length]};"></span>${k}: ${fmtINR(v)}</div>`).join('');
+  card.innerHTML = `
+    <h3>Portfolio performance</h3>
+    <div class="card-sub">From Portfolio Tracker · converted to INR</div>
+    <div class="stat-grid">
+      <div class="stat-tile accent"><div class="stat-label">Current value</div><div class="stat-value">${fmtINR(p.totalValueINR)}</div></div>
+      <div class="stat-tile"><div class="stat-label">Cost basis</div><div class="stat-value">${fmtINR(p.totalCostINR)}</div></div>
+      <div class="stat-tile"><div class="stat-label">Gain / loss</div><div class="stat-value" style="color:${gainColor};">${gainSign}${fmtINR(p.gainINR)}</div><div class="stat-note" style="color:${gainColor};">${gainSign}${p.gainPct.toFixed(1)}%</div></div>
+    </div>
+    ${segs.length>0 ? `<div class="breakdown-bar">${barHtml}</div><div class="legend">${legendHtml}</div>` : ''}
+    ${p.unconvertedCount>0 ? `<p class="helptext">${p.unconvertedCount} holding(s) excluded — no USD→INR rate set in Portfolio Tracker yet.</p>` : ''}
+  `;
+  container.appendChild(card);
+}
+
+// ============================================================
+// DEBT / LOANS -- reads loans_data_v1 ({loans:[{id,lender,type,principal,annualRate,
+//   emiAmount,payments:[{date,type,amount}]}]})
+// ============================================================
+// Loans doesn't store a debt-free date field directly -- confirmed by reading loans/index.html.
+// It DOES compute months-to-payoff via a standard amortization formula (amortizationSummary());
+// reused verbatim here rather than inventing a second projection method.
+function amortizationSummary(loan){
+  const principal = +loan.principal || 0;
+  const rate = (+loan.annualRate || 0) / 100 / 12;
+  const emi = +loan.emiAmount || 0;
+  const paid = (loan.payments||[]).reduce((s,p)=>s+(+p.amount||0),0);
+  const outstanding = Math.max(0, principal-paid);
+  let monthsLeft = null;
+  if(emi>0 && rate>0 && outstanding>0){
+    const ratio = emi / (emi - outstanding*rate);
+    if(ratio>0) monthsLeft = Math.log(ratio) / Math.log(1+rate);
+  } else if(emi>0 && outstanding>0){
+    monthsLeft = outstanding/emi;
+  }
+  return { principal, paid, outstanding, monthsLeft: monthsLeft && isFinite(monthsLeft) ? Math.ceil(monthsLeft) : null };
+}
+function loansHasData(l){ return !!(l && Array.isArray(l.loans) && l.loans.length>0); }
+function renderLoansCard(container){
+  const card = document.createElement('div');
+  card.className = 'card';
+  if(!loansHasData(loansData)){
+    card.innerHTML = `<h3>Debt &amp; loans</h3>
+      <div class="empty-state">
+        <p>No loans tracked yet — add a loan to see outstanding balance and payoff date here.</p>
+        <a class="btn small" href="../loans/">Add in Debt &amp; Loan Tracker →</a>
+      </div>`;
+    container.appendChild(card);
+    return;
+  }
+  const rows = loansData.loans.map(l=>({ l, s: amortizationSummary(l) })).filter(x=>x.s.outstanding>0 || x.s.principal>0);
+  const totalOutstanding = rows.reduce((s,x)=>s+x.s.outstanding,0);
+  const totalEmi = loansData.loans.reduce((s,l)=>s+(+l.emiAmount||0),0);
+  const projectable = rows.filter(x=>x.s.monthsLeft!==null && x.s.outstanding>0);
+  const today = new Date();
+  let debtFreeHtml = '';
+  if(rows.filter(x=>x.s.outstanding>0).length===0){
+    debtFreeHtml = `<div class="stat-value" style="color:var(--green);">Debt-free</div>`;
+  } else if(projectable.length>0){
+    const maxMonths = Math.max(...projectable.map(x=>x.s.monthsLeft));
+    const dfDate = addMonths(today, maxMonths);
+    const allProjectable = projectable.length === rows.filter(x=>x.s.outstanding>0).length;
+    debtFreeHtml = `<div class="stat-value">${fmtDate(dfDate)}</div>${!allProjectable ? `<div class="stat-note">Based on ${projectable.length} of ${rows.filter(x=>x.s.outstanding>0).length} loans with enough info to project — others missing rate/EMI</div>`:''}`;
+  } else {
+    debtFreeHtml = `<div class="stat-value" style="font-size:16px;">Can't project</div><div class="stat-note">Missing interest rate or EMI on your loan(s)</div>`;
+  }
+  const listHtml = rows.map(({l,s})=>{
+    const payoff = (s.monthsLeft!==null && s.outstanding>0) ? fmtDate(addMonths(today, s.monthsLeft)) : (s.outstanding<=0 ? 'Paid off' : 'Can\'t project');
+    return `
+      <div class="item-row">
+        <div class="item-row-head">
+          <div class="item-row-title">${l.lender || 'Unnamed loan'} <span class="tag muted">${l.type||'Loan'}</span></div>
+          <div class="item-row-figure">${fmtINR(s.outstanding)}</div>
+        </div>
+        <div class="item-row-sub">Original ${fmtINR(s.principal)} · EMI ${l.emiAmount ? fmtINR(+l.emiAmount)+'/mo' : '—'} · payoff ${payoff}</div>
+      </div>`;
+  }).join('');
+  card.innerHTML = `
+    <h3>Debt &amp; loans</h3>
+    <div class="card-sub">From Debt &amp; Loan Tracker · payoff dates are approximate (don't re-amortize after prepayments)</div>
+    <div class="stat-grid">
+      <div class="stat-tile accent"><div class="stat-label">Outstanding balance</div><div class="stat-value">${fmtINR(totalOutstanding)}</div></div>
+      <div class="stat-tile"><div class="stat-label">Total EMI / month</div><div class="stat-value">${fmtINR(totalEmi)}</div></div>
+      <div class="stat-tile"><div class="stat-label">Debt-free date</div>${debtFreeHtml}</div>
+    </div>
+    ${listHtml}
+  `;
+  container.appendChild(card);
+}
+
+// ============================================================
+// INSURANCE ADEQUACY -- reads insurance_data_v1 ({policies:[...], annualIncome, dependents,
+//   existingLoans}). Adequacy needs an annual income figure; per explicit scoping this is a
+//   manual input OWNED by this module (synthesis_data_v1.annualIncome), prefilled once from
+//   Insurance Tracker's own annualIncome field if it already has one (real data, not a guess) --
+//   never parsed out of ITRGenie's scattered per-module profile shape.
+// ============================================================
+function insuranceHasData(i){ return !!(i && Array.isArray(i.policies) && i.policies.length>0); }
+function renderInsuranceCard(container){
+  const card = document.createElement('div');
+  card.className = 'card';
+  if(!insuranceHasData(insuranceData)){
+    card.innerHTML = `<h3>Insurance adequacy</h3>
+      <div class="empty-state">
+        <p>No policies tracked yet — add a policy to check cover adequacy here.</p>
+        <a class="btn small" href="../insurance/">Add in Insurance Tracker →</a>
+      </div>`;
+    container.appendChild(card);
+    return;
+  }
+  const policies = insuranceData.policies;
+  const totalTermCover = policies.filter(p=>p.type==='Term Life').reduce((s,p)=>s+(+p.coverAmount||0),0);
+  const income = +data.annualIncome || 0;
+  const multiple = income>0 ? (totalTermCover/income) : null;
+  let verdictTag = `<span class="tag muted">Enter income to check</span>`;
+  if(income>0){
+    verdictTag = multiple>=10 ? `<span class="tag green">Adequate</span>` : `<span class="tag rust">Below 10x floor</span>`;
+  }
+  const incomeHint = incomeWasPrefilled
+    ? `Pulled from your Insurance Tracker entry — edit here if it's changed. Stored separately in Synthesis, not shared back.`
+    : `Used only to check cover adequacy on this page — stored in Synthesis's own data, separate from Insurance Tracker's own copy of this field.`;
+  card.innerHTML = `
+    <h3>Insurance adequacy</h3>
+    <div class="card-sub">From Insurance Tracker</div>
+    <div class="stat-grid">
+      <div class="stat-tile"><div class="stat-label">Policies</div><div class="stat-value">${policies.length}</div></div>
+      <div class="stat-tile accent"><div class="stat-label">Total term life cover</div><div class="stat-value">${fmtINR(totalTermCover)}</div>${verdictTag}</div>
+      <div class="stat-tile"><div class="stat-label">Cover vs income</div><div class="stat-value">${multiple!==null ? multiple.toFixed(1)+'x' : '—'}</div><div class="stat-note">floor is 10x for a primary earner</div></div>
+    </div>
+    <div class="field-row" style="margin-top:6px;">
+      <div class="field">
+        <label>Annual income (₹)</label>
+        <input id="syn_income" type="number" value="${data.annualIncome}" placeholder="e.g. 1800000">
+        <div class="helptext">${incomeHint}</div>
+      </div>
+    </div>
+    <p class="helptext" style="margin-top:10px;">Per-policy mis-selling checks (ULIP bundling, unexplained riders, commission awareness) live in Insurance Tracker — this view only aggregates totals.</p>
+  `;
+  container.appendChild(card);
+  card.querySelector('#syn_income').onchange = (e)=>{
+    data.annualIncome = e.target.value;
+    incomeWasPrefilled = false;
+    saveData();
+    render();
+  };
+}
+
+// ============================================================
+// FINANCIAL INDEPENDENCE -- Life Confidence pillar item 2 (MASTER_ROADMAP.md). One combined
+// projection: the date projected investable assets, growing at an assumed return plus a monthly
+// SIP, cross a target of (FI multiple) x annual expenses.
+//
+// Uses the SAME annuity-due SIP convention goals/index.html's projectGoal() was fixed to use on
+// 2026-08-10 (see goals/PROGRESS.md) -- each month's contribution compounds as if invested at the
+// START of that month, matching Groww/ET Money-style calculators. That fix is the one source of
+// truth for this kind of math in this app now. This is a fresh function, not a call into this
+// file's own projectGoal() above (which is a DIFFERENT, still-stale pre-fix copy used only by the
+// Goals card) -- reusing it here would either perpetuate the stale formula or silently change the
+// Goals card's numbers, and this task's own regression bar says that card must not change.
+// Fixing that drift is flagged again below and left for a dedicated future session.
+//
+// monthsToReachTarget is the INVERSE of projectGoal's math: given a monthly rate/contribution,
+// solve for how many months until FV crosses a target, rather than compute FV at a fixed date.
+// Derivation (same annuity-due FV formula, solved for n), used for r>0:
+//   FV(n) = current*(1+r)^n + pmt*(1+r)*(((1+r)^n - 1)/r)
+//         = A*(1+r)^n - B,  where B = pmt*(1+r)/r,  A = current + B
+//   FV(n) = target  =>  n = ln((target+B)/A) / ln(1+r)
+//
+// Reviewer-found fix (2026-08-11): this closed-form inversion is ONLY valid/stable for r>0. It was
+// previously reached for ANY monthlyRate<=0 (lumping r===0 with genuinely negative r), silently
+// giving a confident linear-approximation answer for negative returns that is mathematically wrong
+// (that approximation assumes flat/no growth, not shrinkage). Widening the r>0 closed form itself to
+// cover r<0 doesn't work either: B=pmt*(1+r)/r blows up for small |r|, and A=current+B goes deeply
+// negative even when the target IS reachable, so the `A<=0` guard fires and wrongly reports
+// "unreachable" for cases direct simulation shows DO cross the target in a few years. So r<0 gets its
+// own branch below instead of being folded into either the r===0 or r>0 cases.
+function monthsToReachTarget(currentValue, monthlyRate, monthlyContribution, target){
+  if(target<=0) return null;
+  if(currentValue>=target) return 0;
+  const pmt = Math.max(0, +monthlyContribution||0);
+  if(monthlyRate===0){
+    if(pmt<=0) return null; // no growth and no contribution: can never close the gap
+    return (target-currentValue)/pmt;
+  }
+  if(monthlyRate<0){
+    // Negative expected return: contributions still land every month, but the whole balance shrinks
+    // each month instead of growing, so (unlike r>0) the balance never grows unboundedly -- it rises
+    // toward a finite ceiling L (or shrinks toward 0 with no contribution) and can genuinely never
+    // reach a target above that ceiling. No contribution means nothing fights the shrinkage, so with
+    // currentValue<target already established above, the target can never be reached.
+    if(pmt<=0) return null;
+    const r = monthlyRate;
+    // Same forward annuity-due FV formula as above, evaluated directly (no A/B rearrangement, so no
+    // large-magnitude cancellation) -- stable for any r, including the tiny-|r| cases that broke the
+    // widened closed form.
+    const fvAt = (n) => currentValue*Math.pow(1+r, n) + pmt*(1+r)*((Math.pow(1+r, n)-1)/r);
+    // As n -> infinity, (1+r)^n -> 0 (since 0<1+r<1), so FV(n) -> L = pmt*(1+r)/(-r): a finite ceiling
+    // the balance approaches but never crosses. If the target is at or above that ceiling, it is
+    // mathematically never reached -- not just "not found in the search window below".
+    const L = pmt*(1+r)/(-r);
+    if(target>=L) return null;
+    // Target is below the ceiling, so FV(n) (monotonically rising toward L) crosses it at some finite
+    // n -- find it via bisection over the stable forward formula, capped at a sensible outer horizon
+    // (100 years) so a technically-reachable-but-absurdly-distant target still reports honestly rather
+    // than returning a many-centuries figure.
+    const CAP_MONTHS = 1200;
+    if(fvAt(CAP_MONTHS) < target) return null;
+    let lo = 0, hi = CAP_MONTHS;
+    for(let i=0; i<100; i++){
+      const mid = (lo+hi)/2;
+      if(fvAt(mid) >= target) hi = mid; else lo = mid;
+    }
+    return hi;
+  }
+  const r = monthlyRate;
+  const B = pmt*(1+r)/r;
+  const A = currentValue + B;
+  if(A<=0) return null; // zero assets and zero contribution: nothing to compound
+  const ratio = (target+B)/A;
+  if(ratio<=1) return 0;
+  return Math.log(ratio)/Math.log(1+r);
+}
+
+// Resolves which investable-assets figure is actually in use, with a safe fallback if the
+// stored preference points at a source that currently has no data (e.g. a holding was removed
+// after the user picked "Portfolio"). Pure/no side effects -- the select's onchange is the only
+// place that persists an explicit user choice.
+function effectiveAssetsSource(fi, hasPortfolio, hasNetWorthInvest){
+  let src = fi.assetsSource;
+  if(!src) src = hasPortfolio ? 'portfolio' : (hasNetWorthInvest ? 'networth' : 'manual');
+  if(src==='portfolio' && !hasPortfolio) src = hasNetWorthInvest ? 'networth' : 'manual';
+  if(src==='networth' && !hasNetWorthInvest) src = hasPortfolio ? 'portfolio' : 'manual';
+  return src;
+}
+
+function projectFI(){
+  const fi = data.fi;
+  const hasPortfolio = portfolioHasData(portfolioData);
+  const portfolioTotal = hasPortfolio ? computePortfolioTotals(portfolioData).totalValueINR : 0;
+  const nwInvestRows = (nwData && nwData.categories && nwData.categories.investments && nwData.categories.investments.rows) || [];
+  const hasNetWorthInvest = nwInvestRows.length>0;
+  const nwInvestTotal = hasNetWorthInvest ? nwInvestRows.reduce((s,r)=>s+(+r.value||0),0) : 0;
+  const src = effectiveAssetsSource(fi, hasPortfolio, hasNetWorthInvest);
+
+  let currentAssets, assetsLabel;
+  if(src==='portfolio'){ currentAssets = portfolioTotal; assetsLabel = "Portfolio Tracker's tracked value"; }
+  else if(src==='networth'){ currentAssets = nwInvestTotal; assetsLabel = "Net Worth's Investments category total"; }
+  else { currentAssets = +fi.manualAssets || 0; assetsLabel = 'Manual entry'; }
+
+  const monthlyInvestment = +fi.monthlyInvestment || 0;
+  const expectedReturn = +fi.expectedReturn || 0;
+  const monthlyRate = expectedReturn/12/100;
+  const monthlyExpenses = +fi.monthlyExpenses || 0;
+  const multiple = +fi.multiple || 0;
+  const annualExpenses = monthlyExpenses*12;
+  const fiTarget = annualExpenses*multiple;
+
+  const months = fiTarget>0 ? monthsToReachTarget(currentAssets, monthlyRate, monthlyInvestment, fiTarget) : null;
+  const fiDate = months!==null ? addMonths(new Date(), months) : null;
+
+  return { src, currentAssets, assetsLabel, portfolioTotal, nwInvestTotal, hasPortfolio, hasNetWorthInvest,
+    monthlyInvestment, expectedReturn, monthlyRate, monthlyExpenses, annualExpenses, multiple, fiTarget, months, fiDate };
+}
+
+function renderFICard(container){
+  const fi = data.fi;
+  const result = projectFI();
+  const card = document.createElement('div');
+  card.className = 'card';
+
+  const headline = result.fiTarget<=0 ? `
+    <div class="empty-state"><p>${result.monthlyExpenses<=0 ? 'Enter your monthly expenses below to see a projected date.' : 'Set the FI multiple below to a positive number to see a projected date.'}</p></div>
+  ` : result.months===null ? `
+    <div class="result-box">
+      <div class="verdict" style="color:var(--rust);">Not reachable with current assumptions</div>
+      <div class="verdict-detail">At ${result.expectedReturn}% expected return and ${fmtINR(result.monthlyInvestment)}/month invested, this never reaches the ${fmtINR(result.fiTarget)} target below. Try a higher expected return, a higher monthly investment, more starting assets, or a lower expenses/multiple target.</div>
+    </div>
+  ` : `
+    <div class="result-box">
+      <div class="verdict" style="${result.months<=0?'color:var(--green);':''}">${result.months<=0 ? "You're already there" : fmtDate(result.fiDate)}</div>
+      <div class="verdict-detail">${result.months<=0
+        ? `Investable assets already meet or exceed the ${fmtINR(result.fiTarget)} target below, based on the assumptions here.`
+        : `Roughly ${(result.months/12).toFixed(1)} years from today (${Math.round(result.months)} months) — assuming ${result.expectedReturn}% expected annual return and ${fmtINR(result.monthlyInvestment)}/month invested, growing from ${fmtINR(result.currentAssets)} today toward a ${fmtINR(result.fiTarget)} target.`}</div>
+      ${result.months>600 ? `<div class="notice warn" style="margin-top:10px;"><strong>That's a very long horizon (${Math.round(result.months/12)}+ years).</strong> Small changes to the return or monthly-investment assumptions below move a date this far out by a lot — worth sanity-checking rather than treating as precise.</div>` : ''}
+    </div>
+  `;
+
+  card.innerHTML = `
+    <h3>Financial independence</h3>
+    <div class="card-sub">The date work becomes optional, projected from your investable assets and goals' planned contributions — every assumption below is yours, and editable.</div>
+    ${headline}
+
+    <div class="stat-grid" style="margin-top:14px;">
+      <div class="stat-tile"><div class="stat-label">Investable assets now</div><div class="stat-value">${fmtINR(result.currentAssets)}</div><div class="stat-note">${result.assetsLabel}</div></div>
+      <div class="stat-tile"><div class="stat-label">FI target</div><div class="stat-value">${result.fiTarget>0?fmtINR(result.fiTarget):'—'}</div><div class="stat-note">${result.multiple||0}× annual expenses</div></div>
+      <div class="stat-tile"><div class="stat-label">Monthly investment used</div><div class="stat-value">${fmtINR(result.monthlyInvestment)}</div></div>
+    </div>
+
+    <div class="section-title" style="margin-top:20px;">Investable assets — pick one source, don't add them together</div>
+    <p class="helptext" style="margin-bottom:8px;">Net Worth's Investments category is manual-entry only (no live sync from Portfolio yet) — if you've kept both updated, the SAME holdings may be sitting in both. Summing them would double-count. Pick whichever one actually represents your real total investable assets.</p>
+    <div class="field-row">
+      <div class="field" style="flex-basis:100%;">
+        <select id="fi_assets_source">
+          <option value="portfolio" ${!result.hasPortfolio?'disabled':''} ${result.src==='portfolio'?'selected':''}>Portfolio Tracker's tracked value${result.hasPortfolio?` — ${fmtINR(result.portfolioTotal)} (live)`:' — no holdings tracked yet'}</option>
+          <option value="networth" ${!result.hasNetWorthInvest?'disabled':''} ${result.src==='networth'?'selected':''}>Net Worth's Investments category total${result.hasNetWorthInvest?` — ${fmtINR(result.nwInvestTotal)} (live)`:' — no rows entered yet'}</option>
+          <option value="manual" ${result.src==='manual'?'selected':''}>Manual entry</option>
+        </select>
+      </div>
+    </div>
+    ${result.src==='manual' ? `
+    <div class="field-row">
+      <div class="field"><label>Investable assets (₹)</label><input id="fi_manual_assets" type="number" value="${fi.manualAssets||''}" placeholder="e.g. 4500000"></div>
+    </div>
+    ` : ''}
+    ${(!result.hasPortfolio && !result.hasNetWorthInvest) ? `<p class="helptext">Neither Portfolio Tracker nor Net Worth's Investments category has data yet — add holdings in one of them, or use manual entry above.</p>` : ''}
+
+    <div class="section-title">Monthly investment</div>
+    <div class="field-row">
+      <div class="field"><label>Monthly investment (₹)</label><input id="fi_monthly_investment" type="number" value="${fi.monthlyInvestment||''}" placeholder="e.g. 40000"></div>
+    </div>
+    <p class="helptext">${goalsMonthlyTotal>0
+      ? `From your tracked goals' planned contributions: ${fmtINR(goalsMonthlyTotal)}/month total — <a href="#" id="fi_sync_investment">use this</a>. This is not a full income/savings-rate figure, just what's currently planned toward your goals.`
+      : `No goals have a planned monthly contribution set yet — enter your own figure, or add contributions in Goals.`}</p>
+
+    <div class="section-title">Expected return</div>
+    <div class="field-row">
+      <div class="field" style="flex-basis:100%;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+          ${RISK_PROFILES.map(p=>`<button type="button" class="btn small ${(+fi.expectedReturn===p.rate)?'primary':'ghost'}" data-fi-risk="${p.rate}">${p.label} (${p.sub})</button>`).join('')}
+        </div>
+        <input id="fi_expected_return" type="number" step="0.1" value="${fi.expectedReturn||''}" placeholder="e.g. 8.5">
+      </div>
+    </div>
+    <p class="helptext">Same Conservative/Balanced/Aggressive presets Goals uses for SIP projections — pressing one fills the field, it stays fully editable.</p>
+
+    <div class="section-title">Monthly expenses target</div>
+    <div class="field-row">
+      <div class="field"><label>Monthly expenses (₹)</label><input id="fi_monthly_expenses" type="number" value="${fi.monthlyExpenses||''}" placeholder="e.g. 60000"></div>
+    </div>
+    <p class="helptext">${efGoalForFI
+      ? `From your "${efGoalForFI.name||'Emergency fund'}" goal's essential-expenses figure: ${fmtINR(+efGoalForFI.efMonthlyExpenses)}/month — <a href="#" id="fi_sync_expenses">use this</a>. That's essential spend only (rent/EMI, food, utilities, premiums) from the Emergency fund calculator — a realistic full retirement/FI budget may run higher once discretionary spending is added. Adjust freely.`
+      : `No Emergency-fund goal with expenses entered was found in Goals — enter your own estimate directly. Self-reported, the same as everywhere else in this app; there's no other source for it.`}</p>
+
+    <div class="section-title">Withdrawal-rate assumption</div>
+    <div class="field-row">
+      <div class="field"><label>FI multiple (× annual expenses)</label><input id="fi_multiple" type="number" step="0.5" value="${fi.multiple||''}" placeholder="e.g. 25"></div>
+    </div>
+    <p class="helptext">25× annual expenses (a 4% safe withdrawal rate) is the standard FIRE-planning rule of thumb — editable here, not fixed. It comes from research on roughly 30-year retirement horizons against historical US market data: sequence-of-returns risk isn't modeled here, and it doesn't specifically account for the irregular, contract-based income pattern this app's other Life Confidence pillar items are built around. Treat it as a starting point, not a guarantee.</p>
+
+    <div class="notice warn" style="margin-top:16px;">
+      <strong>This is a projection, not a guarantee.</strong> It's built entirely from the assumptions above, which you control and can change any time. It's most reliable for a roughly steady monthly investment and return, and may not reflect irregular, contract-based income well (delayed contracts, lump-sum gaps between them) — the income-shock stress test item elsewhere on the roadmap covers that risk specifically; it isn't modeled here.
+    </div>
+  `;
+  container.appendChild(card);
+
+  card.querySelector('#fi_assets_source').onchange = (e)=>{ data.fi.assetsSource = e.target.value; saveData(); render(); };
+  const manualAssetsInput = card.querySelector('#fi_manual_assets');
+  if(manualAssetsInput) manualAssetsInput.onchange = (e)=>{ data.fi.manualAssets = e.target.value; saveData(); render(); };
+
+  card.querySelector('#fi_monthly_investment').onchange = (e)=>{ data.fi.monthlyInvestment = e.target.value; saveData(); render(); };
+  const syncInvBtn = card.querySelector('#fi_sync_investment');
+  if(syncInvBtn) syncInvBtn.onclick = (e)=>{ e.preventDefault(); data.fi.monthlyInvestment = goalsMonthlyTotal; saveData(); render(); };
+
+  card.querySelector('#fi_expected_return').onchange = (e)=>{ data.fi.expectedReturn = e.target.value; saveData(); render(); };
+  card.querySelectorAll('[data-fi-risk]').forEach(btn=>{
+    btn.onclick = ()=>{ data.fi.expectedReturn = btn.dataset.fiRisk; saveData(); render(); };
+  });
+
+  card.querySelector('#fi_monthly_expenses').onchange = (e)=>{ data.fi.monthlyExpenses = e.target.value; saveData(); render(); };
+  const syncExpBtn = card.querySelector('#fi_sync_expenses');
+  if(syncExpBtn) syncExpBtn.onclick = (e)=>{ e.preventDefault(); data.fi.monthlyExpenses = +efGoalForFI.efMonthlyExpenses; saveData(); render(); };
+
+  card.querySelector('#fi_multiple').onchange = (e)=>{ data.fi.multiple = e.target.value; saveData(); render(); };
+}
+
+// ============================================================
+// INCOME-SHOCK STRESS TEST -- Life Confidence pillar item 3 (MASTER_ROADMAP.md): "next contract
+// delayed N months, modeled against fixed obligations (EMI, SIPs, premiums)" for contract-based
+// (seafarer) income. Reads loans_data_v1, goals_data_v1, and insurance_data_v1 -- same read-only
+// rule as every other card on this page. Turns a vague worry into one concrete, answerable
+// question: if the next contract is delayed by N months, does the Emergency Fund buffer cover the
+// fixed bills that keep coming due anyway?
+// ============================================================
+
+// Copied verbatim from goals/index.html's efTier() (built 2026-08-10 for the Emergency Fund
+// Adequacy calculator) -- same calm/factual three-tier framing, reused here rather than inventing
+// a second tiering scheme, since "months of X covered by a buffer" is the exact same shape of
+// question goals/index.html already answers for "months of expenses covered by tagged savings".
+// Below ~3 months is "low" regardless of the scenario length; between 3 and the scenario length is
+// "building"; at/above the scenario length is "adequate".
+function efTier(monthsCovered, monthsWanted){
+  if(monthsCovered < 3) return {color:'var(--rust)', label:'Low coverage'};
+  if(monthsCovered < monthsWanted) return {color:'var(--gold)', label:'Building coverage'};
+  return {color:'var(--green)', label:'Adequate coverage'};
+}
+
+// All "Emergency fund" category goals (not just the one findEFGoalWithExpenses() above looks for,
+// which additionally requires efMonthlyExpenses>0 -- that extra condition is specific to the FI
+// card's expense-suggestion feature and doesn't belong here). A goal only needs to exist in this
+// category to count as buffer money; its tagged investments total is exactly the same figure the
+// Emergency Fund Adequacy calculator itself surfaces (goal.investments summed) -- reused, not
+// recomputed differently.
+function efBufferGoals(){
+  if(!goalsHasData(goalsData)) return [];
+  return goalsData.goals.filter(g=>g.category==='Emergency fund');
+}
+function efGoalTagged(g){ return (g.investments||[]).reduce((s,r)=>s+(+r.value||0),0); }
+function efBufferTotal(){ return efBufferGoals().reduce((s,g)=>s+efGoalTagged(g),0); }
+
+// Same safe-fallback pattern as effectiveAssetsSource() above: if the stored preference points at
+// a source with no data (e.g. the Emergency Fund goal was deleted), fall back rather than silently
+// computing from a stale/zero figure.
+function effectiveBufferSource(shock, hasEFBuffer){
+  let src = shock.bufferSource;
+  if(!src) src = hasEFBuffer ? 'efgoal' : 'manual';
+  if(src==='efgoal' && !hasEFBuffer) src = 'manual';
+  return src;
+}
+
+// Deliberately NOT offered as buffer sources here: Net Worth's Investments category and Portfolio
+// Tracker's tracked value. Both can legitimately include retirement-locked money (EPF/PPF) or
+// holdings already counted elsewhere (see the Financial independence card's and Concentration
+// card's own double-counting notes above) -- treating either as "available during an income gap"
+// would risk exactly the "silently counting locked money as available cash" failure mode
+// goals/PROGRESS.md's 2026-08-10 Emergency Fund Adequacy entry was built specifically to avoid. The
+// Emergency Fund goal is the one figure in this app actually curated for "money available in an
+// emergency" (with its own in-UI warning against tagging retirement-locked funds there) -- so it
+// is the only automatic source offered; anything else is manual entry, explicit and never summed.
+function computeIncomeShock(){
+  const shock = data.shock;
+  const gapMonths = +shock.gapMonths || 0;
+
+  // Fixed obligations ----------------------------------------------------
+  const hasLoans = loansHasData(loansData);
+  const activeLoanRows = hasLoans ? loansData.loans.filter(l=>amortizationSummary(l).outstanding>0) : [];
+  // An active loan with no EMI entered must NOT silently count as a ₹0 obligation -- that would
+  // understate fixed obligations and overstate months-covered for exactly the person who most
+  // needs an accurate number (a real loan they just haven't finished entering). Split it out and
+  // say so, the same way the premium row below already distinguishes "no data" from "data present,
+  // figure missing".
+  const loansWithEmi = activeLoanRows.filter(l=>(+l.emiAmount||0)>0);
+  const loansMissingEmi = activeLoanRows.filter(l=>!((+l.emiAmount||0)>0));
+  const emiMonthly = loansWithEmi.reduce((s,l)=>s+(+l.emiAmount||0),0);
+
+  const hasGoalsSip = goalsHasData(goalsData) && goalsMonthlyTotal>0;
+  const sipMonthly = goalsMonthlyTotal; // same figure the FI card already reads -- not recomputed
+
+  const hasInsurance = insuranceHasData(insuranceData);
+  const totalAnnualPremium = hasInsurance ? insuranceData.policies.reduce((s,p)=>s+(+p.premium||0),0) : 0;
+  const hasPremiumFigure = hasInsurance && totalAnnualPremium>0;
+  const premiumMonthly = totalAnnualPremium/12; // insurance_data_v1 stores an ANNUAL premium per policy
+
+  const fixedMonthly = emiMonthly + sipMonthly + premiumMonthly;
+
+  // Buffer -----------------------------------------------------------------
+  const efGoals = efBufferGoals();
+  const hasEFBuffer = efGoals.length>0;
+  const efTotal = efBufferTotal();
+  const src = effectiveBufferSource(shock, hasEFBuffer);
+  let bufferAmount, bufferLabel;
+  if(src==='efgoal'){
+    bufferAmount = efTotal;
+    bufferLabel = efGoals.length===1
+      ? `your "${efGoals[0].name||'Emergency fund'}" goal's tagged investments`
+      : `your combined tagged investments across ${efGoals.length} Emergency fund goals`;
+  } else {
+    bufferAmount = +shock.manualBuffer || 0;
+    bufferLabel = 'your manually entered buffer';
+  }
+
+  const monthsCovered = fixedMonthly>0 ? bufferAmount/fixedMonthly : null;
+  const gapTotal = (gapMonths>0 && fixedMonthly>0) ? fixedMonthly*gapMonths : null;
+  const shortfall = gapTotal!==null ? gapTotal - bufferAmount : null;
+
+  return { gapMonths, hasLoans, activeLoanRows, loansWithEmi, loansMissingEmi, emiMonthly, hasGoalsSip, sipMonthly, hasInsurance,
+    hasPremiumFigure, totalAnnualPremium, premiumMonthly, fixedMonthly, efGoals, hasEFBuffer, efTotal,
+    src, bufferAmount, bufferLabel, monthsCovered, gapTotal, shortfall };
+}
+
+function renderIncomeShockCard(container){
+  const shock = data.shock;
+  const r = computeIncomeShock();
+  const card = document.createElement('div');
+  card.className = 'card';
+
+  let headline;
+  if(r.fixedMonthly<=0){
+    headline = `<div class="empty-state"><p>No EMI, planned SIP, or insurance premium figures found yet in Debt &amp; Loan Tracker, Goals, or Insurance Tracker — add at least one there to see a real stress test here.</p></div>`;
+  } else if(r.gapMonths<=0){
+    headline = `<div class="empty-state"><p>Pick how many months a delayed contract or income gap would last, below, to see whether your buffer covers it.</p></div>`;
+  } else {
+    const tier = efTier(r.monthsCovered, r.gapMonths);
+    headline = `
+      <div class="result-box">
+        <div class="verdict" style="color:${tier.color};">${r.monthsCovered.toFixed(1)} of ${r.gapMonths} months covered</div>
+        <div class="verdict-detail">At ${fmtINR(r.fixedMonthly)}/month in fixed obligations (EMI + planned SIPs + insurance premiums), a buffer of ${fmtINR(r.bufferAmount)} (${r.bufferLabel}) covers ${r.monthsCovered.toFixed(1)} months of a gap with zero income coming in. <strong style="color:${tier.color};">${tier.label}</strong> for a ${r.gapMonths}-month scenario — ${r.shortfall<=0 ? `covers it in full, with ${fmtINR(-r.shortfall)} left over.` : `falls short by ${fmtINR(r.shortfall)} over that period.`}</div>
+      </div>
+    `;
+  }
+
+  const emiRow = `
+    <div class="item-row">
+      <div class="item-row-head"><div class="item-row-title">EMI — active loans</div><div class="item-row-figure">${r.loansWithEmi.length>0 ? fmtINR(r.emiMonthly)+'/mo' : '—'}</div></div>
+      <div class="item-row-sub">${
+        !r.hasLoans ? 'No loans tracked — excluded from the total below (not assumed zero, just not entered)'
+        : r.loansMissingEmi.length===0 ? `${r.activeLoanRows.length} active loan(s), from Debt &amp; Loan Tracker`
+        : r.loansWithEmi.length===0 ? `${r.activeLoanRows.length} active loan(s), but none have an EMI figure entered yet — excluded from the total below (not assumed zero)`
+        : `${r.loansWithEmi.length} active loan(s) counted (${fmtINR(r.emiMonthly)}/mo) — ${r.loansMissingEmi.length} more active loan(s) have no EMI entered yet and are excluded from this total (not assumed zero)`
+      }</div>
+    </div>`;
+  const sipRow = `
+    <div class="item-row">
+      <div class="item-row-head"><div class="item-row-title">Planned SIPs / goal contributions</div><div class="item-row-figure">${r.hasGoalsSip ? fmtINR(r.sipMonthly)+'/mo' : '—'}</div></div>
+      <div class="item-row-sub">${r.hasGoalsSip ? 'Sum of all goals\' planned monthlyContribution, from Goals' : 'No goals with a planned monthly contribution yet — excluded from the total below'}</div>
+    </div>`;
+  const premiumRow = `
+    <div class="item-row">
+      <div class="item-row-head"><div class="item-row-title">Insurance premiums</div><div class="item-row-figure">${r.hasPremiumFigure ? fmtINR(r.premiumMonthly)+'/mo' : '—'}</div></div>
+      <div class="item-row-sub">${r.hasPremiumFigure
+        ? `${fmtINR(r.totalAnnualPremium)}/year across all policies, ÷12 — from Insurance Tracker`
+        : (r.hasInsurance ? 'Policies tracked, but no premium figures entered in Insurance Tracker — excluded from the total below (not assumed zero)' : 'No insurance data — excluded from the total below (not assumed zero)')}</div>
+    </div>`;
+  const totalRow = `
+    <div class="item-row" style="background:transparent; border-color:var(--gold-dim);">
+      <div class="item-row-head"><div class="item-row-title">Total fixed obligations / month</div><div class="item-row-figure">${fmtINR(r.fixedMonthly)}</div></div>
+    </div>`;
+
+  card.innerHTML = `
+    <h3>Income-shock stress test</h3>
+    <div class="card-sub">For contract-based income — if your next contract or job is delayed, do your fixed bills still get covered? A concrete answer instead of a vague worry.</div>
+    ${headline}
+
+    <div class="section-title">Fixed obligations breakdown</div>
+    ${emiRow}${sipRow}${premiumRow}${totalRow}
+
+    <div class="section-title">Gap length to model</div>
+    <div class="field-row">
+      <div class="field" style="flex-basis:100%;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+          ${[1,3,6].map(m=>`<button type="button" class="btn small ${(+shock.gapMonths===m)?'primary':'ghost'}" data-gap-preset="${m}">${m} month${m>1?'s':''}</button>`).join('')}
+        </div>
+        <input id="shock_gap_months" type="number" step="1" min="0" value="${shock.gapMonths||''}" placeholder="e.g. 3">
+      </div>
+    </div>
+    <p class="helptext">How many months would your next contract/income gap realistically last? No default assumed — pick a preset above or enter your own.</p>
+
+    <div class="section-title">Buffer available to cover the gap</div>
+    <p class="helptext" style="margin-bottom:8px;">Only your Emergency Fund goal's tagged investments are offered automatically here — Net Worth's and Portfolio's totals can include retirement-locked money (EPF/PPF) or holdings already counted elsewhere, so they're deliberately not pulled in as a buffer source. Pick manual entry if you want to use a different figure.</p>
+    <div class="field-row">
+      <div class="field" style="flex-basis:100%;">
+        <select id="shock_buffer_source">
+          <option value="efgoal" ${!r.hasEFBuffer?'disabled':''} ${r.src==='efgoal'?'selected':''}>Emergency fund goal's tagged investments${r.hasEFBuffer?` — ${fmtINR(r.efTotal)} (live)`:' — no Emergency fund goal found'}</option>
+          <option value="manual" ${r.src==='manual'?'selected':''}>Manual entry</option>
+        </select>
+      </div>
+    </div>
+    ${r.src==='manual' ? `
+    <div class="field-row">
+      <div class="field"><label>Buffer amount (₹)</label><input id="shock_manual_buffer" type="number" value="${shock.manualBuffer||''}" placeholder="e.g. 300000"></div>
+    </div>
+    ` : ''}
+    ${!r.hasEFBuffer ? `<p class="helptext">No "Emergency fund" category goal found in Goals — <a href="../goals/">add one there</a>, or enter a manual buffer figure above.</p>` : ''}
+
+    <div class="notice warn" style="margin-top:16px;">
+      <strong>What this does and doesn't model.</strong> This assumes zero income during the gap, and that EMIs, planned SIP contributions, and insurance premiums all keep being paid in full and on schedule — in a real gap you might pause SIPs or renegotiate a premium, which would lower your real obligations below this estimate. Insurance premiums are annualized and divided by 12, so a real premium due as one annual lump payment would hit harder in that one month than this average suggests. This only models the fixed-obligations side — it isn't an Emergency Fund adequacy check on its own (see Goals' own Emergency Fund calculator for that), and it doesn't model any partial income continuing during the gap (severance, leave pay, etc).
+    </div>
+  `;
+  container.appendChild(card);
+
+  const gapInput = card.querySelector('#shock_gap_months');
+  gapInput.onchange = (e)=>{ data.shock.gapMonths = e.target.value; saveData(); render(); };
+  card.querySelectorAll('[data-gap-preset]').forEach(btn=>{
+    btn.onclick = ()=>{ data.shock.gapMonths = btn.dataset.gapPreset; saveData(); render(); };
+  });
+
+  card.querySelector('#shock_buffer_source').onchange = (e)=>{ data.shock.bufferSource = e.target.value; saveData(); render(); };
+  const manualBufferInput = card.querySelector('#shock_manual_buffer');
+  if(manualBufferInput) manualBufferInput.onchange = (e)=>{ data.shock.manualBuffer = e.target.value; saveData(); render(); };
+}
+
+// ============================================================
+// TOP OVERVIEW ROW -- one headline number per pillar, numbers first per the usability bar
+// ============================================================
+function renderOverview(container){
+  const wrap = document.createElement('div');
+  wrap.className = 'stat-grid';
+  const tiles = [];
+
+  if(netWorthHasData(nwData)){
+    const t = computeNetWorthTotals(nwData);
+    tiles.push(`<div class="stat-tile accent"><div class="stat-label">Net worth</div><div class="stat-value">${fmtINR(t.netWorth)}</div></div>`);
+  } else {
+    tiles.push(`<div class="stat-tile"><div class="stat-label">Net worth</div><div class="stat-value" style="font-size:14px; color:var(--muted);">No data</div></div>`);
+  }
+
+  if(portfolioHasData(portfolioData)){
+    const p = computePortfolioTotals(portfolioData);
+    const gainColor = p.gainINR>=0 ? 'var(--green)' : 'var(--rust)';
+    tiles.push(`<div class="stat-tile"><div class="stat-label">Portfolio value</div><div class="stat-value">${fmtINR(p.totalValueINR)}</div><div class="stat-note" style="color:${gainColor};">${p.gainINR>=0?'+':''}${p.gainPct.toFixed(1)}%</div></div>`);
+  } else {
+    tiles.push(`<div class="stat-tile"><div class="stat-label">Portfolio value</div><div class="stat-value" style="font-size:14px; color:var(--muted);">No data</div></div>`);
+  }
+
+  if(goalsHasData(goalsData)){
+    const goals = goalsData.goals.map(g=>({ g, proj: projectGoal(g) }));
+    const withDate = goals.filter(x=>x.g.targetDate && x.proj.target>0);
+    const onTrack = withDate.filter(x=>x.proj.onTrack).length;
+    tiles.push(`<div class="stat-tile"><div class="stat-label">Goals on track</div><div class="stat-value">${onTrack} / ${withDate.length}</div></div>`);
+  } else {
+    tiles.push(`<div class="stat-tile"><div class="stat-label">Goals on track</div><div class="stat-value" style="font-size:14px; color:var(--muted);">No data</div></div>`);
+  }
+
+  if(loansHasData(loansData)){
+    const rows = loansData.loans.map(l=>amortizationSummary(l));
+    const totalOutstanding = rows.reduce((s,r)=>s+r.outstanding,0);
+    tiles.push(`<div class="stat-tile"><div class="stat-label">Debt outstanding</div><div class="stat-value">${fmtINR(totalOutstanding)}</div></div>`);
+  } else {
+    tiles.push(`<div class="stat-tile"><div class="stat-label">Debt outstanding</div><div class="stat-value" style="font-size:14px; color:var(--muted);">No data</div></div>`);
+  }
+
+  if(insuranceHasData(insuranceData)){
+    const totalTermCover = insuranceData.policies.filter(p=>p.type==='Term Life').reduce((s,p)=>s+(+p.coverAmount||0),0);
+    const income = +data.annualIncome || 0;
+    let verdict = 'Set income to check';
+    let color = 'var(--muted)';
+    if(income>0){ const ok = totalTermCover >= income*10; verdict = ok ? 'Adequate' : 'Below floor'; color = ok ? 'var(--green)' : 'var(--rust)'; }
+    tiles.push(`<div class="stat-tile"><div class="stat-label">Term cover</div><div class="stat-value">${fmtINR(totalTermCover)}</div><div class="stat-note" style="color:${color};">${verdict}</div></div>`);
+  } else {
+    tiles.push(`<div class="stat-tile"><div class="stat-label">Term cover</div><div class="stat-value" style="font-size:14px; color:var(--muted);">No data</div></div>`);
+  }
+
+  const fiResult = projectFI();
+  if(fiResult.fiTarget<=0){
+    tiles.push(`<div class="stat-tile"><div class="stat-label">Financial independence</div><div class="stat-value" style="font-size:14px; color:var(--muted);">Set expenses below</div></div>`);
+  } else if(fiResult.months===null){
+    tiles.push(`<div class="stat-tile"><div class="stat-label">Financial independence</div><div class="stat-value" style="font-size:15px; color:var(--rust);">Not reachable</div><div class="stat-note">at current assumptions</div></div>`);
+  } else if(fiResult.months<=0){
+    tiles.push(`<div class="stat-tile accent"><div class="stat-label">Financial independence</div><div class="stat-value" style="color:var(--green);">Already there</div></div>`);
+  } else {
+    tiles.push(`<div class="stat-tile accent"><div class="stat-label">Financial independence</div><div class="stat-value">${fmtDate(fiResult.fiDate)}</div><div class="stat-note">~${(fiResult.months/12).toFixed(1)} years, at ${fiResult.expectedReturn}% assumed return</div></div>`);
+  }
+
+  const shockResult = computeIncomeShock();
+  if(shockResult.fixedMonthly<=0){
+    tiles.push(`<div class="stat-tile"><div class="stat-label">Income-shock buffer</div><div class="stat-value" style="font-size:14px; color:var(--muted);">No data</div></div>`);
+  } else if(shockResult.gapMonths<=0){
+    tiles.push(`<div class="stat-tile"><div class="stat-label">Income-shock buffer</div><div class="stat-value" style="font-size:14px; color:var(--muted);">Pick a gap length below</div></div>`);
+  } else {
+    const shockTier = efTier(shockResult.monthsCovered, shockResult.gapMonths);
+    tiles.push(`<div class="stat-tile"><div class="stat-label">Income-shock buffer</div><div class="stat-value" style="color:${shockTier.color};">${shockResult.monthsCovered.toFixed(1)} mo</div><div class="stat-note">covers a ${shockResult.gapMonths}-month gap at ${fmtINR(shockResult.fixedMonthly)}/mo obligations</div></div>`);
+  }
+
+  wrap.innerHTML = tiles.join('');
+  container.appendChild(wrap);
+}
+
+// ============================================================
+// PAGE ASSEMBLY
+// ============================================================
+function render(){
+  const content = document.getElementById('content_syn');
+  content.innerHTML = '';
+
+  const header = document.createElement('div');
+  header.className = 'panel-header';
+  header.innerHTML = `
+    <div class="eyebrow">Financial OS · reads every module's own data, changes none of it</div>
+    <h2>Synthesis</h2>
+    <p class="desc">The whole picture in one place — net worth, goals, portfolio, debt, and insurance, pulled live from each module you've already filled in.</p>
+  `;
+  content.appendChild(header);
+
+  renderOverview(content);
+
+  const tFI = document.createElement('div'); tFI.className='section-title'; tFI.textContent='Financial independence';
+  content.appendChild(tFI);
+  renderFICard(content);
+
+  const tShock = document.createElement('div'); tShock.className='section-title'; tShock.textContent='Income-shock stress test';
+  content.appendChild(tShock);
+  renderIncomeShockCard(content);
+
+  const t1 = document.createElement('div'); t1.className='section-title'; t1.textContent='Net worth & investments';
+  content.appendChild(t1);
+  renderNetWorthCard(content);
+  renderConcentrationCard(content);
+  renderPortfolioCard(content);
+
+  const t2 = document.createElement('div'); t2.className='section-title'; t2.textContent='Goals';
+  content.appendChild(t2);
+  renderGoalsCard(content);
+
+  const t3 = document.createElement('div'); t3.className='section-title'; t3.textContent='Debt & protection';
+  content.appendChild(t3);
+  renderLoansCard(content);
+  renderInsuranceCard(content);
+
+  const details = document.createElement('details');
+  details.className = 'collapsible';
+  details.innerHTML = `
+    <summary>About this page <span class="summary-hint">— scope, and what's deliberately not here yet</span></summary>
+    <div class="details-body">
+      <p>This is a read-only view. It never writes to Net Worth, Goals, Portfolio, Debt &amp; Loan, or Insurance Tracker's data — it only reads what's already there (same-origin localStorage, since every module deploys under the same site). The exceptions are Synthesis's own owned pieces of data: the annual income figure (Insurance adequacy card), the Financial independence inputs, and the Income-shock stress test inputs.</p>
+      <p>Built as a first pass at the "annual financial health report card" from the roadmap's Life Confidence pillar: net worth + trend, per-goal progress, portfolio performance, debt picture, and insurance adequacy — the parts genuinely computable from data that already exists in this app. The Financial independence card (pillar item 2) and the Income-shock stress test (pillar item 3) were added later, each its own combined projection across multiple modules' data.</p>
+      <p>Deliberately left out, still:</p>
+      <ul>
+        <li>What-if fund-switch / capital gains tax modeling — needs Portfolio's sold-position (realized gains) tracking joined with ITRGenie's tax logic; Portfolio has the sold-lot data now (2026-08-10) but this page hasn't been extended to surface it.</li>
+        <li>Legally-reducible tax synthesis across Portfolio + ITRGenie — same blocker as above.</li>
+        <li>Retirement corpus projection, family resilience/estate planning, and the other later Life Confidence items — not this pass's scope.</li>
+      </ul>
+      <p>Refresh this page after adding data elsewhere, or use the ↻ Refresh button, if a section looks out of date — it reads localStorage once when the page loads, not continuously.</p>
+    </div>
+  `;
+  content.appendChild(details);
+}
+
+render();
+
+const THEME_KEY = 'itrgenie_theme'; // shared across every Financial OS module
+function applyTheme(theme){
+  document.body.dataset.theme = theme;
+  document.getElementById('themeToggleBtn').textContent = theme==='light' ? '● Dark mode' : '☀ Light mode';
+  try{ localStorage.setItem(THEME_KEY, theme); }catch(e){}
+}
+FA.registerModule({
+  id: 'syn',
+  label: 'Synthesis',
+  containerId: 'content_syn'
+});
+})();
+</script>
+
 <!-- ===== Shell: single theme toggle + single Export/Import dispatch + nav wiring.
      Owns the 5 header-chrome ids once, globally, dispatching Export/Import to whichever
      module FA.getActive() reports is currently on screen. ===== -->
@@ -751,11 +3510,14 @@ FA.registerModule({
     document.getElementById('importFile').value = '';
   };
 
+  document.getElementById('refreshBtn').onclick = ()=> location.reload();
+
   document.querySelectorAll('.nav-item').forEach(btn=>{
     btn.onclick = ()=> FA.showModule(btn.dataset.nav);
   });
-  // Both modules already rendered into their own containers above; just sync the nav's
-  // active-state styling and visibility to the first-registered module (Insurance).
+  // All five modules already rendered into their own containers above; just sync the nav's
+  // active-state styling, visibility, and Export/Import button availability to the
+  // first-registered module (Insurance).
   FA.showModule('ins');
 })();
 </script>

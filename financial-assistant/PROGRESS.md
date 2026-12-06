@@ -232,3 +232,196 @@ Files touched: `/home/user/Financial-OS/financial-assistant/index.html` (new),
 `/home/user/Financial-OS/financial-assistant/lib/xlsx.core.min.js` (new, copied from
 `loans/lib/`), `/home/user/Financial-OS/financial-assistant/PROGRESS.md` (new, this file).
 No existing module file was modified.
+
+## Updated (2026-12-06) — batch 2: Goals, Net Worth Dashboard, Synthesis added
+
+Scaled the proven POC mechanism from 2 modules to 5. The shell now contains Insurance, Debt &
+Loan, Goals, Net Worth Dashboard, and Synthesis — Portfolio and ITRGenie remain explicitly
+deferred to a future session per `SINGLE_FILE_ARCHITECTURE.md`'s migration order (they're last:
+largest/most complex). Still not wired into `INDEX.md`/`MASTER_ROADMAP.md` — still pre-launch,
+pending review.
+
+### Per-module changes
+Same mechanical "UNCHANGED except" rules as Insurance/Loans: each module's entire original
+`<script>` body copied into its own `(function(){ ... })();` IIFE; `render()`'s
+`document.getElementById('content')` → `document.getElementById('content_gl'/'content_nw'/
+'content_syn')`; the 5 header-chrome wiring lines removed; exportBtn/importFile handler bodies
+promoted to named `exportData()`/`importData(file)` functions and registered via
+`FA.registerModule()`. Verified correct with a real diff (not eyeballed) against each standalone
+file's script body — see "Verification" below.
+
+- **Goals** (`gl`): straightforward case, exported/imported via the same JSON-blob pattern as
+  Insurance/Loans.
+- **Net Worth Dashboard** (`nw`): its `importData(file)` keeps the full original branch logic
+  (own-export JSON restore vs. a cross-module `{category,label,value,asOf}[]` feed array merged
+  via `mergeNetWorthFeed()`, vs. an "unrecognized file" alert) — only the event-based
+  `e.target.files[0]`/`e.target.value=''` bits were dropped, since the shell now owns the file
+  input and passes the `File` directly.
+- **Synthesis** (`syn`): the one real exception to the established pattern. Synthesis's own
+  standalone page has no Export/Import UI at all (it's read-only by design), so
+  `FA.registerModule()` is called here with **no `exportFn`/`importFn`** — the shell's
+  `showModule()` was extended to grey out (`disabled`) the shared Export/Import buttons whenever
+  the active module doesn't register one, rather than leave them silently do nothing. Synthesis's
+  own "↻ Refresh" button (`location.reload()`) was lifted out of its IIFE into the shell's shared
+  header instead, since a full-page reload isn't a per-module action to dispatch — it reloads the
+  whole shell regardless of which tab is active, wired once like the theme toggle.
+
+### A collision class beyond the POC's own checklist: CSS rules sharing a selector name
+The POC's two checklist items (tag+class selectors a generic container won't match; class-based
+`document.querySelector(All)` collisions) were both checked for all three new modules and came up
+clean: zero `document.querySelector`/`querySelectorAll` calls by class in any of Goals/Net
+Worth/Synthesis (confirmed by grep — they only use `getElementById` for the fixed header-chrome
+ids, everything else is scoped to a card/container element, not `document`).
+
+But a **third, related collision class** turned up doing the required real property-level diff of
+all five modules' `<style>` blocks (not assumed): plain CSS rules that share a selector name with a
+**different declared value** once more than two modules define it. Concretely:
+- `.progress-track`/`.progress-fill` — Loans, Goals, and Synthesis each define these with different
+  values (Loans: 7px radius, unconditionally green; Goals: 4px radius, gold-by-default with
+  `.ontrack`/`.behind` modifiers; Synthesis: a third set of height/margin values, also
+  gold-by-default). Left as one shared, unscoped rule, whichever module's `<style>` block
+  happened to be concatenated last would silently win for every module using that class —
+  confirmed this is not hypothetical: without the fix below, Loans' own EMI progress bars would
+  render **gold instead of green** site-wide, a real cross-module visual regression.
+- `.field`/`.result-box`/`.result-box .verdict`/`.result-box .verdict-detail`/`.panel-header`/
+  `.panel-header p.desc`/`.card h3`/`.field-row`/`.breakdown-bar`/`.legend .dot` — Net Worth and
+  Synthesis each customize several of these slightly for their own denser dashboard layouts
+  (different `min-width`, `margin-top`, font sizes).
+
+Resolved the same way as the POC's own tag+class-selector finding: scoped every differing
+declaration under that module's own `#content_<mod>` container id (e.g. `#content_gl
+.progress-fill`, `#content_syn .result-box .verdict`) — higher specificity than the bare class, so
+it reliably wins for that module's own elements without touching any other module's rendering or
+any module's own JS/HTML. Where two modules' values were genuinely byte-identical (most of the
+shared boilerplate — `.card`, `.btn*`, `table.day-table*`, `.helptext`, `.tag`/`.tag.green`/
+`.tag.rust`/`.tag.gold`, etc.), nothing was re-added at all, consistent with how the POC treated
+Loans' duplicate rules. Also scoped Synthesis's own `@media(max-width:760px)` overrides the same
+way (it has by far the most mobile-specific tuning of the three) — e.g. `body{font-size:16px}` and
+`.brand h1`/`.brand .sub` target the shell's own single shared header/body, not per-module content,
+so those two specific lines were either dropped (body — can't meaningfully scope a single global
+element per-tab without JS, and everything Synthesis actually renders already hits the 13px+ floor
+via its own explicit class rules, confirmed in the mobile sweep below) or applied as a harmless
+global tweak (`.brand h1` — the ONE shared header, trivially smaller on mobile, no other module had
+an opinion on it).
+
+### `main.content` sizing (POC's own checklist item (a))
+Same fix pattern as the POC: `main.content` doesn't exist in the merged DOM for these three modules
+either (the shell's containers are plain `<div>`s). Net Worth and Goals use the same 900px
+max-width/18px mobile padding as Insurance/Loans, so they were folded into the existing
+`#content_ins, #content_ln` sizing rule; Synthesis's own standalone page uses a wider 1000px
+max-width and a 16px (not 18px) mobile padding for its denser dashboard, so it got its own
+`#content_syn{...}` rule preserving that difference rather than collapsing it to the other four's
+900px.
+
+### Verification (real headless Chromium via Playwright, disposable scripts, not kept in the repo)
+- **Fresh load**: 0 console/page errors. All 5 nav items switch content correctly (exactly one
+  `content_<mod>` visible at a time, matching `.nav-item.active`). Theme toggle flips
+  `body.dataset.theme`, persists to `itrgenie_theme`, 0 new errors after interacting.
+- **Mechanical transformation correctness**: diffed each new module's merged-IIFE body against its
+  original standalone `<script>` body programmatically (not eyeballed) — confirmed the ONLY
+  differences for all three are exactly the documented ones (content id, chrome-wiring removal,
+  export/import promotion to named functions, `FA.registerModule()` call added). Caught and fixed
+  one transcription slip during manual editing (a dropped closing backtick in Goals' inflation
+  helptext block) via this diff before it could ship — exactly the kind of mistake a line-by-line
+  diff is for. All 7 inline `<script>` blocks also pass `node --check` (syntax-valid).
+- **Seeded data, all 5 keys simultaneously, realistic shapes** (2 insurance policies, 1 loan with
+  payments, 2 goals incl. one Emergency-fund-category, net worth with 3 asset rows + 1 liability +
+  2 snapshots, synthesis own FI/shock fields) **+ reload**: each module's own tab shows its own
+  data; checked every pair of Insurance/Loans/Goals/Net Worth for literal string bleed of
+  owner-specific labels (0 found) — note the first pass of this check produced a false positive
+  (Net Worth's own hardcoded liability-form placeholder "Home loan (SBI)" collided with a
+  same-named seeded loan lender, both independently chosen); distinguished real bleed from
+  coincidental seed-string overlap by re-seeding with a non-overlapping lender name and
+  re-confirming clean. Synthesis correctly aggregates: net worth total matches the latest
+  snapshot, the seeded loan lender and goal name both surface in its Debt/Goals cards, and its
+  Portfolio card shows the honest "No holdings tracked yet — add your holdings... →" empty state
+  (Portfolio's own module isn't in the shell yet, `portfolio_data_v1` was never seeded) rather than
+  crashing or fabricating a number.
+- **Real interactive features**: Goals — clicked "+ Add a goal", confirmed `goals_data_v1` gained a
+  row, then filled the real `#g_name` field on the newly-expanded card and confirmed it persisted.
+  Net Worth — filled the real guided add-item form (`#add_label_investments`/`#add_value_investments`)
+  on the Investments category card and submitted it, confirmed the row landed in
+  `networth_data_v1.categories.investments.rows` with the right label/value (not just the bulk-paste
+  path). Synthesis — changed its own FI-card "Monthly investment" input, the Insurance-adequacy
+  card's income field, and clicked an income-shock gap-length preset button; confirmed all three
+  persisted to `synthesis_data_v1` (its own key) and, critically, confirmed byte-for-byte that
+  `insurance_data_v1`/`loans_data_v1`/`goals_data_v1`/`networth_data_v1` were completely unchanged
+  afterward — re-verifying the no-write guarantee live, not just by code reading.
+- **Export/Import dispatch**: exported from each of Insurance/Loans/Goals/Net Worth while active,
+  confirmed the right filename prefix and a shape-specific key in each download. With Synthesis
+  active, confirmed both Export and Import buttons are visibly `disabled` (the new shell-level
+  behavior, since Synthesis registers no exportFn/importFn) and re-enable immediately on switching
+  back to a module that has them.
+- **CSS collision checklist items, explicit, for each of the 3 new modules**: (a) computed-style
+  comparison (`getComputedStyle`, not a screenshot) of `.card`/`.field`/`.result-box`/`.panel-header`
+  (+ module-specific overrides) between each standalone page and its container inside the shell —
+  all matched exactly, including Net Worth's/Synthesis's customized values (`.field{min-width}`,
+  `.result-box .verdict{font-size}`, etc.) that would have leaked into other modules if left
+  unscoped. (b) grepped all three files for `document.querySelector`/`querySelectorAll` — zero
+  hits, confirmed clean. Also specifically re-verified the progress-bar 3-way collision found above:
+  with Loans/Goals both seeded, Loans' `.progress-fill` computed to `rgb(74,155,110)` (green, its
+  own standalone color) and Goals' computed to gold (no modifier) / green (`.ontrack` modifier) —
+  i.e. confirmed the fix actually prevents the regression it was written for, not just that the
+  rule exists.
+- **Mobile (375×812) and both themes, all 5 modules**: full DOM text-node sweep per module (matching
+  the POC's method) — minimum visible font size 13px in all 10 combinations (5 modules × 2 themes),
+  0 text under 13px, 0 horizontal overflow (`scrollWidth` vs `innerWidth`) in any combination,
+  including the 5-item nav-rail wrapping to two rows at this width. Screenshotted several
+  combinations (desktop dark Net Worth, desktop light Synthesis, mobile dark Goals, mobile light
+  nav-rail with all 5 items) for visual sanity — seal mark, hairline borders, gold/rust/green
+  accents all read correctly, no clipped text.
+- **DOM id audit** (`document.querySelectorAll('[id]')`, all 5 modules' realistic data loaded, one
+  Goals card and one Loans card expanded so their dynamically-generated per-row ids are actually in
+  the DOM): 119 total ids, 119 unique, **0 duplicates**.
+
+### What surprised me / didn't match the proven mechanism now that it's handling 5 modules
+1. **A CSS collision class the POC's own checklist didn't name**: the tag+class-selector item (a)
+   and the class-based-query item (b) are both real and both checked clean here, but neither covers
+   "two modules declare the SAME plain class selector with a DIFFERENT value" — which is exactly
+   what happened with `.progress-track`/`.progress-fill` once a third module (after Loans) reused
+   those names with different numbers. This wasn't a problem for the 2-module POC because nothing
+   collided yet; it's a real, reproduced regression risk starting at module 3, and will need the
+   same scoping discipline applied to Portfolio/ITRGenie's own CSS before that batch ships — **this
+   is the single most important thing to carry forward**, more than the two named checklist items,
+   since Portfolio's own CSS is comparably sized to Synthesis's and ITRGenie has 27 internal
+   sub-modules worth of component classes that have never been cross-checked against the other
+   modules' class names at all.
+2. **Synthesis is a genuinely different shape of "module" than the other four**, and the shell
+   needed two small, deliberate extensions to its own (not module-level) logic to fit it in
+   cleanly: (a) `FA.showModule()` now disables Export/Import when the active module didn't register
+   a handler for one, rather than leave the shared buttons do nothing silently; (b) its "↻ Refresh"
+   button was lifted into the shared header rather than kept module-local, since reload isn't a
+   per-module action. Both are shell-only additions — no module's own script was touched beyond the
+   documented mechanical changes — but they're new shell capability the 2-module POC never needed,
+   worth having reviewed explicitly since the next batch (Portfolio/ITRGenie) will very likely need
+   its own shell extensions too (Portfolio's own internal 4-tab system, in particular).
+3. **A concrete, non-hypothetical freshness gap from eager-mount-all, specific to Synthesis**:
+   verified live — editing Goals, then switching straight to the Synthesis tab in the same page
+   session (no reload), shows Synthesis's OLD view of Goals' data, because `nwData`/`goalsData`/
+   `portfolioData`/`loansData`/`insuranceData` are read once (as plain top-level `const`s) when
+   Synthesis's IIFE first runs at page load, not re-read on tab-switch. The standalone Synthesis
+   page always had this same read-once-at-load limitation, with its own "↻ Refresh" button as the
+   documented way to force a fresh read — but on the standalone page, "the page" is Synthesis alone,
+   so a normal user flow (fill in Goals, open Synthesis in a reload/new load) always saw fresh data
+   without ever touching Refresh. Inside the shell, the same user flow (fill in Goals, click the
+   Synthesis NAV ITEM) does NOT trigger a fresh read, which is new, real friction the standalone
+   page never had. Clicking the shell's Refresh button does fully reload the page (confirmed:
+   Synthesis then shows the fresh data) but **also resets the active tab back to Insurance** (the
+   shell's hardcoded first-registered-module default) — so the fix for staleness costs the user
+   their place in the shell. Deliberately NOT patched in this session (would mean either making
+   Synthesis's reads live/reactive, or having the shell remember+restore the last-active tab across
+   a reload — both are real design decisions, not mechanical ports, and out of scope for "apply the
+   same proven mechanism"). Flagging for the next session or reviewer to decide: this gets more
+   important, not less, if a future Portfolio/ITRGenie-aware Synthesis update leans on it further.
+4. **A real, not-hypothetical false positive in my own bleed-testing method**: my first pass at a
+   cross-module string-bleed check flagged Net Worth as "leaking" the loan lender name "SBI" — which
+   turned out to be Net Worth's own hardcoded liability-form placeholder text ("Home loan (SBI)"),
+   coincidentally identical to the test's independently-chosen seed value for the Loans lender name.
+   Re-seeded with a non-colliding lender name and reconfirmed clean. Noted here since it's a good
+   illustration of why "0 bleed" needs genuinely distinct seed values per module, not just "any
+   realistic-looking data" — a coincidental string collision between the TEST's own fixtures and a
+   module's real UI copy would otherwise read as app bleed when it isn't.
+
+Files touched this update: `/home/user/Financial-OS/financial-assistant/index.html` (edited —
+Goals/Net Worth Dashboard/Synthesis added to the existing shell), this file. No existing module
+file (`goals/index.html`, `networth/index.html`, `synthesis/index.html`, or any other) was modified.

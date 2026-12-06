@@ -81,6 +81,21 @@ never touching storage keys): `itr`, `pf` (portfolio), `nw` (net worth), `gl` (g
   far (none collide), but **Portfolio uses `.tab-pane`/`.tab-btn` for its own internal 4-tab system
   — explicitly re-check this when Portfolio is migrated**, since no other module currently shares
   those class names but the check must be deliberate, not assumed safe by extension from the id audit.
+- **Run a scripted, property-level CSS diff across every pair of already-merged modules before writing
+  any scoping fix — do not rely on manual read-through** (found during the Goals/Net Worth/Synthesis
+  batch, 2026-12-06): beyond the tag+class-selector mismatch and class-based-query risks already
+  listed above, a THIRD collision class exists — the same selector (e.g. `.progress-track`, `.field`,
+  `.tag`, `.result-box`, `.panel-header`) defined with DIFFERENT property values in two or more
+  modules. Unscoped, whichever module's CSS happens to land last in the concatenated stylesheet wins
+  for every module — this was not hypothetical: without a fix, Loans' own green EMI progress bar
+  would have silently rendered gold. Fixed by scoping the differing declarations under
+  `#content_<mod>` for specificity. A manual enumeration of this collision class, even done
+  carefully, missed one real instance on only a 5-module scale (Synthesis's own `.tag{margin-left:6px;
+  white-space:nowrap}` override was overlooked until independent review caught it) — **the next batch
+  (Portfolio + ITRGenie) must use a small script that diffs every shared CSS selector's resolved
+  property values pairwise across all modules being merged, not a manual read**, since Portfolio's
+  CSS is comparably sized to Synthesis's and ITRGenie's 27 internal sub-modules' worth of component
+  classes have never been cross-checked against anything else in this codebase.
 - **Decide eager-mount-all vs. lazy-mount-on-first-`showModule()` before the Portfolio/ITRGenie batch
   specifically** (not before Goals/Net Worth/Synthesis, where the cost is negligible) — the registry's
   `mount` callback already exists for this but went unused in the POC. Portfolio's own
@@ -89,3 +104,7 @@ never touching storage keys): `itr`, `pf` (portfolio), `nw` (net worth), `gl` (g
   for the page's entire lifetime, even while that module is hidden. Confirmed harmless in isolation
   (each listener only touches its own closure-captured elements) but accumulates linearly with every
   module added, and ITRGenie (27 internal sub-modules of its own) is likely to compound this further.
+  Note: this isn't a from-scratch design decision — Portfolio's own standalone page already has a
+  working lazy-load pattern (`ensureXlsxLoaded`/`ensurePdfJsLoaded`, used for its optional
+  Excel/PDF-CAS import) that Loans' simpler unconditional `<script src>` approach doesn't. Port
+  Portfolio's existing pattern forward rather than inventing a new one.
