@@ -34,6 +34,18 @@
     --green:#157A45; --rust:#B8362E;
   }
 
+  /* ===== Shell-level addition (2026-12-07): drag-and-drop file upload =====
+     One shared visual state for every "Choose file" row in the app -- wraps the button(s) +
+     hidden <input type="file"> that already existed, never a replacement for them. Grepped
+     the whole file first: no prior `.drop-zone`/`.drag-over` selector existed anywhere, so this
+     cannot collide with any module's own CSS. Border/background reuse the exact values already
+     used for `.btn:hover`/`.notice` (var(--gold) border, rgba(110,123,250,0.08) tint) rather
+     than inventing a new accent -- see financial-assistant/PROGRESS.md for why that rgba (not a
+     var()-driven color-mix) is this file's own established way of tinting a background with the
+     accent color across both themes. */
+  .drop-zone{ border:1px dashed var(--line); border-radius:6px; padding:8px 10px; transition:border-color .15s ease, background-color .15s ease; }
+  .drop-zone.drag-over{ border-color:var(--gold); background:rgba(110,123,250,0.08); }
+
   /* ===== Insurance Tracker's own <style> block (concatenated as-is, token block above
      already removed — see financial-assistant/PROGRESS.md for the dedupe rationale) ===== */
   *{box-sizing:border-box; margin:0; padding:0;}
@@ -251,6 +263,19 @@
      CSS by construction. 13px floor (not the smaller badge size a generic "pill" might default to)
      to stay at this app's own mobile-readable-text minimum. */
   #content_syn .flag-source{ display:inline-block; font-size:13px; font-weight:700; letter-spacing:0.3px; text-transform:uppercase; padding:2px 8px; border-radius:10px; background:var(--panel-2); border:1px solid var(--line); color:var(--muted); margin-right:8px; }
+  /* New, 2026-12-07 ("Which documents do I need?" reference table) -- the shared, unscoped
+     table.day-table has no `table-layout` opinion, so the browser's default "auto" column-sizing
+     tried to give the longer "Auto-extracted?" column more room than a 375px viewport has, which
+     overflowed into the already-present `.table-scroll{overflow-x:auto}` wrapper -- confirmed
+     visually (not just via the page-level scrollWidth check, which this never actually failed,
+     since the overflow stayed contained inside that wrapper, not the page): reading it on a phone
+     meant horizontally scrolling inside the table, the opposite of the "mobile-readable" bar this
+     app holds every screen to. Fixed by making columns share the container's own width instead of
+     their content's natural width, wrapping text within each cell -- scoped to this table only
+     (`#content_syn`), not a change to the shared `table.day-table`/`.table-scroll` rules every
+     other module's own tables also use. */
+  #content_syn .table-scroll table.day-table{ table-layout:fixed; width:100%; }
+  #content_syn .table-scroll table.day-table td, #content_syn .table-scroll table.day-table th{ overflow-wrap:break-word; }
 
   /* ===== Portfolio + ITRGenie collisions, found the same way (required scripted property-level
      diff, not a manual read -- see financial-assistant/PROGRESS.md's 2026-12-06 Portfolio/ITRGenie
@@ -612,7 +637,55 @@ window.FA = (function(){
     if(impBtn) impBtn.disabled = !(mod && mod.importFn);
   }
   function getActive(){ return modules[activeId]; }
-  return { registerModule: registerModule, showModule: showModule, getActive: getActive, modules: modules };
+  // wireDragDrop (2026-12-07): one shared, stateless helper every module's own IIFE can call
+  // with its own elements -- not a new way for one module to reach into another's internals
+  // (no module data is read or written here, nothing is registered anywhere), just a plain
+  // function the same way `parsePastedRows`/`wireFileUpload` already exist independently inside
+  // each module. Drops onto `zoneEl` are handed to `fileInputEl` by assigning the dropped
+  // FileList to the real <input type="file">'s own `.files` property and firing a genuine
+  // `change` event on it -- this is the standard, spec-supported way to hand a drag-and-drop
+  // file to an <input>, and it means the drop runs through the EXACT SAME onchange handler the
+  // input's own "Choose file" button already triggers, never a second, parallel code path.
+  // Works identically for single-file inputs and the two multi-file folder inputs
+  // (py_folder/oh_folder already iterate e.target.files, so a multi-file drop just hands them
+  // more than one File the same way selecting several files would).
+  // `fileInputEl` is normally a real <input type="file">, but may instead be a function
+  // `(files)=>inputElement` for the one case where a single drop zone covers two different
+  // inputs with two different shapes (py_file/py_folder, oh_file/oh_folder -- single-file vs.
+  // multi-file "Choose file"/"Choose folder" buttons share one zone, see Prior Years/Opening
+  // Holdings below) -- the resolver picks whichever real input matches what was actually
+  // dropped, then the exact same files-assignment + change-dispatch runs against it.
+  // Optional 3rd arg `onBeforeDrop` -- a plain callback the CALLING module passes in for its own
+  // elements (e.g. Goals' own syncParamsFields(), already called the same defensive way before
+  // its "Choose file" button's click -- see that module's own comment on why). Still no new
+  // coupling: this helper never reaches into a module's data itself, it just invokes a function
+  // that module handed it, same spirit as `mount`/`onShow` elsewhere in this shell.
+  function wireDragDrop(zoneEl, fileInputEl, onBeforeDrop){
+    if(!zoneEl || !fileInputEl) return;
+    let depth = 0; // dragenter/dragleave fire once per descendant element entered/left inside
+                    // the zone, not just once for the zone itself -- a plain counter (rather than
+                    // toggling the class on every event) stops the highlight flickering off while
+                    // the pointer is still over a child element (e.g. the button) within the zone.
+    function onDragEnter(e){ e.preventDefault(); e.stopPropagation(); depth++; zoneEl.classList.add('drag-over'); }
+    function onDragOver(e){ e.preventDefault(); e.stopPropagation(); } // required so 'drop' fires instead of the browser navigating to the file
+    function onDragLeave(e){ e.preventDefault(); e.stopPropagation(); depth = Math.max(0, depth-1); if(depth===0) zoneEl.classList.remove('drag-over'); }
+    function onDrop(e){
+      e.preventDefault(); e.stopPropagation();
+      depth = 0; zoneEl.classList.remove('drag-over');
+      const files = e.dataTransfer && e.dataTransfer.files;
+      if(!files || files.length===0) return;
+      const targetInput = (typeof fileInputEl === 'function') ? fileInputEl(files) : fileInputEl;
+      if(!targetInput) return;
+      if(typeof onBeforeDrop === 'function'){ try{ onBeforeDrop(); }catch(err){} }
+      try{ targetInput.files = files; }catch(err){ return; } // some older browsers reject this; honest no-op, "Choose file"/"Choose folder" still work
+      targetInput.dispatchEvent(new Event('change', {bubbles:true}));
+    }
+    zoneEl.addEventListener('dragenter', onDragEnter);
+    zoneEl.addEventListener('dragover', onDragOver);
+    zoneEl.addEventListener('dragleave', onDragLeave);
+    zoneEl.addEventListener('drop', onDrop);
+  }
+  return { registerModule: registerModule, showModule: showModule, getActive: getActive, modules: modules, wireDragDrop: wireDragDrop };
 })();
 </script>
 
@@ -1042,12 +1115,14 @@ function renderLoanBody(container, loan){
   importCard.innerHTML = `
     <h3>Auto-detect EMI/prepayment from a bank statement</h3>
     <p class="helptext" style="margin-bottom:8px;">Paste raw statement text as-is (or upload CSV/TXT/Excel) — column order doesn't matter, since this reads the transaction description and scans for a date and amount anywhere on the line, same validated approach as the AIS Reconciliation module. Dates in DD/MM/YYYY, YYYY-MM-DD, or "01-Jan-2026"-style formats all work; amounts with ₹ symbols or thousands commas are fine too.</p>
+    <p class="helptext" style="margin-bottom:8px;">This only reads EMI/prepayment amounts off a statement — it can't pull your loan's principal, interest rate, or tenure from a sanction letter; those stay typed in above.</p>
     <textarea id="l_import_paste" rows="3" placeholder="Paste statement rows here"></textarea>
-    <div style="display:flex; gap:8px; align-items:center; margin-top:8px;">
+    <div class="drop-zone" style="display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;" id="l_file_zone">
       <button class="btn small primary" id="l_import_btn">Scan &amp; add detected payments</button>
       <span class="helptext" style="margin:0;">or</span>
       <button class="btn small ghost" id="l_file_btn">Choose file (CSV/TXT/Excel)</button>
       <input type="file" id="l_file" accept=".csv,.txt,.xlsx,.xls" style="display:none">
+      <span class="helptext" style="margin:0;">or drag and drop a file here</span>
     </div>
     <div id="l_import_feedback" class="helptext" style="margin:6px 0;">${loanImportFeedbackMsg[loan.id] || ''}</div>
     <div id="l_payment_rows"></div>
@@ -1055,6 +1130,7 @@ function renderLoanBody(container, loan){
   container.appendChild(importCard);
   importCard.querySelector('#l_file_btn').onclick = ()=> importCard.querySelector('#l_file').click();
   wireFileUpload(importCard.querySelector('#l_file'), (txt)=>{ importCard.querySelector('#l_import_paste').value = txt; });
+  FA.wireDragDrop(importCard.querySelector('#l_file_zone'), importCard.querySelector('#l_file'));
 
   loan.payments = loan.payments || [];
   function renderPayments(){
@@ -1779,12 +1855,14 @@ function renderGoalBody(container, goal){
   investCard.innerHTML = `
     <h3>Existing investments tagged to this goal</h3>
     <p class="helptext" style="margin-bottom:8px;">Only count holdings you've actually earmarked for this goal — the same fund can only be tagged to one goal at a time if you want the numbers to stay honest. One per line: <code>Label, Current Value</code> (either order works, and ₹/commas in the amount are fine)</p>
+    <p class="helptext" style="margin-bottom:8px;">This isn't reading a document — it's your own figures, whether typed, pasted, or inside a CSV/Excel file; there's nothing here to auto-extract.</p>
     <textarea id="inv_paste" rows="2" placeholder="PPF account, 450000">${escapeHtml(pasteDrafts[goal.id]||'')}</textarea>
-    <div style="display:flex; gap:8px; align-items:center; margin-top:8px;">
+    <div class="drop-zone" style="display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;" id="inv_file_zone">
       <button class="btn small" id="inv_btn">Parse &amp; add</button>
       <span class="helptext" style="margin:0;">or</span>
       <button class="btn small ghost" id="inv_file_btn">Choose file (CSV/TXT/Excel)</button>
       <input type="file" id="inv_file" accept=".csv,.txt,.xlsx,.xls" style="display:none">
+      <span class="helptext" style="margin:0;">or drag and drop a file here</span>
     </div>
     <div id="inv_fb" class="helptext" style="margin:6px 0;">${invFb ? escapeHtml(invFb) : ''}</div>
     <div id="inv_rows"></div>
@@ -1803,6 +1881,7 @@ function renderGoalBody(container, goal){
   fileBtn.addEventListener('mousedown', (e)=>{ e.preventDefault(); syncParamsFields(); });
   fileBtn.addEventListener('click', ()=> investCard.querySelector('#inv_file').click());
   wireFileUpload(investCard.querySelector('#inv_file'), investCard.querySelector('#inv_paste'), investCard.querySelector('#inv_btn'));
+  FA.wireDragDrop(investCard.querySelector('#inv_file_zone'), investCard.querySelector('#inv_file'), syncParamsFields);
 
   goal.investments = goal.investments || [];
   function renderInvRows(){
@@ -2266,12 +2345,14 @@ function renderCategoryCard(container, key, cat, isLiability){
       <summary>Or paste/upload several at once</summary>
       <div class="bulk-body">
         <p class="helptext" style="margin-bottom:8px;">One per line: <code>Label, Value${isLiability?', OutstandingAsOf(optional)':''}</code> — e.g. "${example}, ${isLiability?'3200000':'850000'}"${isLiability?'':' (either column order works, and ₹/commas in the amount are fine)'}</p>
+        <p class="helptext" style="margin-bottom:8px;">This doesn't read your bank/FD/property/EPF/loan statement directly — there's no parser for that yet. Look up the figure yourself and add it as Label, Value (one at a time above, or several at once here).</p>
         <textarea id="ta_${key}" rows="2" placeholder="${example}, ${isLiability?'3200000':'100000'}"></textarea>
-        <div style="display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;">
+        <div class="drop-zone" style="display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;" id="file_zone_${key}">
           <button class="btn small" id="btn_${key}" type="button">Parse &amp; add</button>
           <span class="helptext" style="margin:0;">or</span>
           <button class="btn small ghost" id="filebtn_${key}" type="button">Choose file (CSV/TXT/Excel)</button>
           <input type="file" id="file_${key}" accept=".csv,.txt,.xlsx,.xls" style="display:none">
+          <span class="helptext" style="margin:0;">or drag and drop a file here</span>
         </div>
         <div id="fb_${key}" class="helptext" style="margin:6px 0;"></div>
       </div>
@@ -2280,6 +2361,7 @@ function renderCategoryCard(container, key, cat, isLiability){
   container.appendChild(card);
   card.querySelector(`#filebtn_${key}`).onclick = ()=> card.querySelector(`#file_${key}`).click();
   wireFileUpload(card.querySelector(`#file_${key}`), card.querySelector(`#ta_${key}`), card.querySelector(`#btn_${key}`));
+  FA.wireDragDrop(card.querySelector(`#file_zone_${key}`), card.querySelector(`#file_${key}`));
 
   function renderRows(){
     const el = card.querySelector(`#rows_${key}`);
@@ -4168,6 +4250,48 @@ function render(){
     </div>
   `;
   content.appendChild(details);
+
+  // "Which documents do I need?" (2026-12-07, user feedback: "ask for minimum documents and find
+  // how to get the values... give all these details in the help"). One consolidated reference,
+  // collapsed by default like "About this page" above it -- this is help/reference text, not
+  // dashboard content, so it stays out of the way until someone goes looking for it (same
+  // reasoning as every other collapsed section on this page; doesn't touch the Financial
+  // independence/Income-shock-test collapsed-by-default or Net worth/Cash flow/Goals/Debt
+  // expanded-by-default choices made earlier this session). Every row below was checked against
+  // this file's own actual `accept` attributes and onchange/wireFileUpload logic before being
+  // written, not copied from an unverified list -- two corrections from an earlier draft of this
+  // table worth recording: Debt & Loan Tracker's and Income & Expense's own statement uploaders
+  // only accept CSV/TXT/Excel (no .pdf in their `accept` attribute, confirmed by reading the
+  // actual <input> tags), and ITRGenie's AIS Auto-Import only accepts CSV/Excel (its own
+  // requiredDocs() note already says the portal's PDF/JSON options aren't supported) -- both
+  // corrected here rather than overstated.
+  const docsDetails = document.createElement('details');
+  docsDetails.className = 'collapsible';
+  docsDetails.innerHTML = `
+    <summary>Which documents do I need? <span class="summary-hint">— what each module can read from a real document, and what it can't</span></summary>
+    <div class="details-body">
+      <p>Short version: upload or paste what you have, and this app tells you on each page exactly what it can and can't pull from it — nothing here is guessed from a document it hasn't actually read. The honest list, module by module:</p>
+      <div class="table-scroll"><table class="day-table">
+        <thead><tr><th>Module</th><th>Document</th><th>Auto-extracted?</th></tr></thead>
+        <tbody>
+          <tr><td>Portfolio Tracker</td><td>CAS (CDSL/NSDL demat statement, PDF, usually password-protected)</td><td>Yes — holdings, quantity, and current value. <b>Not</b> buy price or buy date — a CAS doesn't carry those, so fill them in once per holding after import.</td></tr>
+          <tr><td>Portfolio Tracker</td><td>Your broker's own holdings export (Excel or CSV)</td><td>Yes — upload it directly; common column names are auto-detected.</td></tr>
+          <tr><td>Debt &amp; Loan Tracker</td><td>Bank statement showing EMI debits (CSV/Excel, or pasted text)</td><td>Yes — auto-detects EMI/prepayment lines.</td></tr>
+          <tr><td>Debt &amp; Loan Tracker</td><td>Loan sanction letter (principal / rate / tenure)</td><td>No — type these in yourself when adding the loan; no parser reads a sanction letter.</td></tr>
+          <tr><td>Income &amp; Expense</td><td>Bank/credit-card statement (CSV/Excel, or pasted text)</td><td>Yes — auto-detects income vs. expense, with a best-effort category guess.</td></tr>
+          <tr><td>ITRGenie</td><td>AIS, downloaded from the income tax portal as CSV or Excel</td><td>Yes — Auto-Import reads it directly. The portal's PDF and JSON export options aren't supported here.</td></tr>
+          <tr><td>ITRGenie</td><td>Capital gains / P&amp;L statement from your broker (pasted text)</td><td>Yes — the Capital Gains modules parse it.</td></tr>
+          <tr><td>ITRGenie</td><td>Form 16, Form 26AS, bank interest certificates</td><td>No — manual entry; no parser for these yet.</td></tr>
+          <tr><td>ITRGenie (Prior Years)</td><td>Old ITR computation/demat statement from before you used this tool (CSV/Excel/PDF)</td><td>CSV/Excel rows are added automatically; a PDF's text is only extracted for you to review and reformat — it is not parsed into rows.</td></tr>
+          <tr><td>Net Worth Dashboard</td><td>Bank / FD / property / EPF / loan statements</td><td>No — there's no parser for these; read the figure yourself and add it as Label, Value.</td></tr>
+          <tr><td>Insurance Tracker</td><td>Policy document / premium receipt</td><td>No file upload on this page at all — manual "+ Add a policy" form only.</td></tr>
+          <tr><td>Goals</td><td>None — these are your own self-defined targets</td><td>N/A — typing is correct and expected here.</td></tr>
+        </tbody>
+      </table></div>
+      <p style="margin-top:10px;">Wherever a "Yes" row above applies, that page also accepts a drag-and-drop of the file directly onto its upload area, not just the "Choose file" button.</p>
+    </div>
+  `;
+  content.appendChild(docsDetails);
 }
 
 render();
@@ -6559,9 +6683,10 @@ function renderCasBody(container){
   if(st === 'idle'){
     container.innerHTML = `
       <div class="field-row">
-        <div class="field"><label>CAS PDF file</label>
+        <div class="field drop-zone" id="cas_file_zone"><label>CAS PDF file</label>
           <button class="btn small ghost" id="cas_file_btn" type="button">${pdfjsLoadState==='loading' ? 'Loading PDF support…' : 'Choose PDF file'}</button>
           <input type="file" id="cas_file" accept=".pdf" style="display:none">
+          <p class="helptext" style="margin-bottom:0;">or drag and drop the PDF here</p>
         </div>
       </div>
       ${pdfjsLoadState==='error' ? `<p class="helptext" style="color:var(--rust);">Couldn't preload PDF support (${pdfjsLoadErrorMsg}) — choosing a file will try again.</p>` : ''}
@@ -6571,6 +6696,7 @@ function renderCasBody(container){
       const file = e.target.files[0];
       if(file) handleCasFileSelected(file);
     };
+    FA.wireDragDrop(container.querySelector('#cas_file_zone'), container.querySelector('#cas_file'));
     return;
   }
   if(st === 'loading-lib' || st === 'reading' || st === 'unlocking-init' || st === 'unlocking' || st === 'extracting'){
@@ -6738,7 +6864,7 @@ function renderHoldingsEntryCard(container){
   el.innerHTML = `
     <summary>Bulk add / advanced <span class="summary-hint">— paste multiple holdings, or upload a CSV/TXT file</span></summary>
     <div class="details-body">
-      <p class="helptext" style="margin-bottom:8px;">One holding per line: <code>Symbol, Broker, AssetType, Qty, BuyPrice, BuyDate, CurrentPrice, AsOf</code> — CurrentPrice and AsOf are optional (leave blank if you don't have a current price yet; it'll be flagged "stale" and gain/loss shown as zero until you fill it in). Dates as YYYY-MM-DD; ₹/$ symbols and thousands commas in the price columns are fine.</p>
+      <p class="helptext" style="margin-bottom:8px;">Upload your broker's own holdings export (Excel or CSV) directly, or paste/type one holding per line: <code>Symbol, Broker, AssetType, Qty, BuyPrice, BuyDate, CurrentPrice, AsOf</code> — CurrentPrice and AsOf are optional (leave blank if you don't have a current price yet; it'll be flagged "stale" and gain/loss shown as zero until you fill it in). Dates as YYYY-MM-DD; ₹/$ symbols and thousands commas in the price columns are fine.</p>
       <p class="helptext" style="margin-bottom:8px;">Examples:<br>
         <code>INFY, Axis Direct, Equity, 50, 1450, 2022-04-15, 1850, 2026-08-01</code><br>
         <code>VOO, Vested-US, ETF, 10, 380.25, 2023-01-10, 512.40, 2026-08-01</code></p>
@@ -6747,11 +6873,12 @@ function renderHoldingsEntryCard(container){
         <input type="checkbox" id="h_skip_dupes" ${bulkPasteSkipDuplicates ? 'checked' : ''}>
         Skip rows that already exist (matched by broker + symbol) — recommended
       </label>
-      <div style="display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;">
+      <div class="drop-zone" style="display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;" id="h_file_zone">
         <button class="btn small primary" id="h_btn">Parse &amp; add</button>
         <span class="helptext" style="margin:0;">or</span>
         <button class="btn small ghost" id="h_file_btn">Choose CSV/TXT/Excel file</button>
         <input type="file" id="h_file" accept=".csv,.txt,.xlsx,.xls" style="display:none">
+        <span class="helptext" style="margin:0;">or drag and drop a file here</span>
         ${xlsxLoadState==='loading' ? `<span class="helptext" style="margin:0;">(loading Excel support…)</span>` : ''}
         ${xlsxLoadState==='error' ? `<span class="helptext" style="margin:0; color:var(--rust);">Couldn't preload Excel support (${xlsxLoadErrorMsg}) — choosing an .xlsx file will try again.</span>` : ''}
       </div>
@@ -6763,6 +6890,7 @@ function renderHoldingsEntryCard(container){
   container.appendChild(el);
   el.querySelector('#h_file_btn').onclick = ()=> el.querySelector('#h_file').click();
   wireFileUpload(el.querySelector('#h_file'), el.querySelector('#h_paste'), el.querySelector('#h_btn'));
+  FA.wireDragDrop(el.querySelector('#h_file_zone'), el.querySelector('#h_file'));
   el.querySelector('#h_skip_dupes').onchange = (e)=>{ bulkPasteSkipDuplicates = e.target.checked; };
   if(xlsxImport) renderXlsxImportPreview(el.querySelector('#xlsx_preview_wrap'));
 
@@ -8086,6 +8214,17 @@ function renderHelp(container){
 }
 
 function renderChecklist(container){
+  // Pre-existing bug, found and fixed 2026-12-07 while verifying this page's new drag-and-drop
+  // (reproduced independently of drag-and-drop too -- a plain "Mark have" click on the ORIGINAL
+  // click path shows the same thing): this function is called recursively from its own
+  // `[data-toggle-have]`/file-input `onchange` handlers below (`renderChecklist(container)`), not
+  // only once via `renderContent()` (which clears `itr_content` itself before the first call).
+  // Without clearing here too, every click/attach on this page appended a second, then third,
+  // then Nth full copy of the checklist underneath the previous one -- same ids and all,
+  // reintroducing exactly the duplicate-id class of bug this app otherwise guards against
+  // everywhere else. Every other render function in this file clears its container first; this
+  // one-line fix brings renderChecklist() in line with that same established convention.
+  container.innerHTML = '';
   const header = document.createElement('div');
   header.className = 'panel-header';
   header.innerHTML = `
@@ -8132,6 +8271,7 @@ function renderChecklist(container){
       row.className = 'checklist-item';
       const alt = (fallbacks && fallbacks[doc.id]) ? fallbacks[doc.id] : null;
       const fileInputId = `file_${mod.id}_${doc.id}`.replace(/[^a-zA-Z0-9_]/g,'');
+      const fileZoneId = `zone_${fileInputId}`;
       row.innerHTML = `
         <div class="check-icon ${have?'have':'missing'}">${have?'✓':'○'}</div>
         <div class="check-body">
@@ -8142,8 +8282,11 @@ function renderChecklist(container){
         </div>
         <div class="doc-toggle" style="display:flex; flex-direction:column; gap:4px; align-items:flex-end;">
           <button class="btn small ${have?'ghost':''}" data-toggle-have>${have?'Have it':'Mark have'}</button>
-          <button class="btn small ghost" data-attach-file>Attach local file</button>
-          <input type="file" id="${fileInputId}" style="display:none;">
+          <div class="drop-zone" id="${fileZoneId}" style="display:flex; flex-direction:column; align-items:flex-end; gap:2px; padding:4px 6px;">
+            <button class="btn small ghost" data-attach-file>Attach local file</button>
+            <input type="file" id="${fileInputId}" style="display:none;">
+            <span class="helptext" style="margin:0; font-size:13px;">or drop here</span>
+          </div>
         </div>
       `;
       row.querySelector('[data-toggle-have]').onclick = ()=>{
@@ -8162,6 +8305,7 @@ function renderChecklist(container){
         saveProfile();
         renderChecklist(container);
       };
+      FA.wireDragDrop(row.querySelector(`#${fileZoneId}`), row.querySelector(`#${fileInputId}`));
       card.appendChild(row);
     });
     container.appendChild(card);
@@ -8505,7 +8649,11 @@ const AISImportModule = {
     uploadCard.className = 'card';
     uploadCard.innerHTML = `
       <h3>Upload AIS file</h3>
-      <button class="btn primary" id="ais_file_btn">Choose AIS file (CSV or Excel)</button>
+      <p class="helptext" style="margin-bottom:8px;">Download this from the income tax portal: AIS section → Download → CSV (or Excel). The portal's PDF and JSON export options aren't supported here — use CSV or Excel.</p>
+      <div class="drop-zone" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;" id="ais_file_zone">
+        <button class="btn primary" id="ais_file_btn">Choose AIS file (CSV or Excel)</button>
+        <span class="helptext" style="margin:0;">or drag and drop a file here</span>
+      </div>
       <input type="file" id="ais_file" accept=".csv,.txt,.xlsx,.xls" style="display:none">
       <div id="ais_upload_feedback" class="helptext" style="margin-top:8px;"></div>
     `;
@@ -8515,6 +8663,7 @@ const AISImportModule = {
     container.appendChild(resultsWrap);
 
     uploadCard.querySelector('#ais_file_btn').onclick = ()=> uploadCard.querySelector('#ais_file').click();
+    FA.wireDragDrop(uploadCard.querySelector('#ais_file_zone'), uploadCard.querySelector('#ais_file'));
     uploadCard.querySelector('#ais_file').onchange = async (e)=>{
       const file = e.target.files[0];
       if(!file) return;
@@ -8754,14 +8903,16 @@ const PriorYearsModule = {
         <summary class="helptext" style="cursor:pointer;">Have several years in a spreadsheet already? Bulk paste or upload instead</summary>
         <div style="margin-top:10px;">
           <p class="helptext" style="margin-bottom:8px;">One per line: <code>FY, Status(Resident/RNOR/NRI), DaysInIndia(optional), CarriedForwardLossST(optional), CarriedForwardLossLT(optional)</code></p>
+          <p class="helptext" style="margin-bottom:8px;">CSV/Excel rows are added automatically. A PDF's text is extracted here for you to review and reformat into rows above — it is NOT auto-parsed, since a PDF (e.g. an ITR acknowledgement or a demat statement) is usually flowing prose/tables, not clean comma-separated rows.</p>
           <textarea id="py_paste" rows="3" style="width:100%; background:var(--bg); border:1px solid var(--line); color:var(--text); padding:8px; border-radius:4px; font-family:var(--mono); font-size:13px;" placeholder="2024-25, NRI, 140&#10;2023-24, NRI, 95, 0, 15000"></textarea>
-          <div style="display:flex; gap:8px; align-items:center; margin-top:8px;">
+          <div class="drop-zone" style="display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;" id="py_file_zone">
             <button class="btn small" id="py_paste_btn">Parse &amp; add</button>
             <span class="helptext" style="margin:0;">or</span>
             <button class="btn small ghost" id="py_file_btn">Choose file (CSV, Excel, or PDF)</button>
             <input type="file" id="py_file" accept=".csv,.txt,.xlsx,.xls,.pdf" style="display:none">
             <button class="btn small ghost" id="py_folder_btn">Choose folder</button>
             <input type="file" id="py_folder" style="display:none">
+            <span class="helptext" style="margin:0;">or drag and drop file(s) here</span>
           </div>
           <div id="py_paste_feedback" class="helptext" style="margin:6px 0;"></div>
         </div>
@@ -8772,6 +8923,17 @@ const PriorYearsModule = {
     wireFileUpload(resCard.querySelector('#py_file'), resCard.querySelector('#py_paste'), resCard.querySelector('#py_paste_btn'));
     resCard.querySelector('#py_folder_btn').onclick = ()=> resCard.querySelector('#py_folder').click();
     wireFolderUpload(resCard.querySelector('#py_folder'), resCard.querySelector('#py_paste'), resCard.querySelector('#py_paste_btn'));
+    // Dropping onto this shared zone hands files to whichever input actually matches what was
+    // dropped -- a single dropped file goes to #py_file (same single-file onchange path "Choose
+    // file" already uses); multiple files dropped together go to #py_folder (same multi-file
+    // onchange path "Choose folder" already uses, which already iterates every file it's given --
+    // see wireFolderUpload). A dropped OS folder/directory itself isn't something a browser's
+    // dataTransfer.files exposes the same way a multi-file selection is, so this honestly covers
+    // "drop several files at once", not "drop an actual folder" -- a verified distinction, not an
+    // assumed one (see financial-assistant/PROGRESS.md).
+    FA.wireDragDrop(resCard.querySelector('#py_file_zone'), (files)=>
+      files.length > 1 ? resCard.querySelector('#py_folder') : resCard.querySelector('#py_file')
+    );
 
     // Auto-generate the last 10 FY options counting back from the current FY, so there's
     // nothing to type here either -- just pick from the dropdown.
@@ -8877,14 +9039,16 @@ const PriorYearsModule = {
         <summary class="helptext" style="cursor:pointer;">Have a whole demat statement already? Bulk paste or upload instead</summary>
         <div style="margin-top:10px;">
           <p class="helptext" style="margin-bottom:8px;">One per line: <code>Stock, Qty, BuyDate, BuyPrice, Notes(optional)</code></p>
+          <p class="helptext" style="margin-bottom:8px;">CSV/Excel rows are added automatically. A PDF's (e.g. an old demat statement's) text is extracted here for you to review and reformat into rows above — it is NOT auto-parsed into holdings.</p>
           <textarea id="oh_paste" rows="3" style="width:100%; background:var(--bg); border:1px solid var(--line); color:var(--text); padding:8px; border-radius:4px; font-family:var(--mono); font-size:13px;" placeholder="Infosys, 50, 15/06/2019, 720"></textarea>
-          <div style="display:flex; gap:8px; align-items:center; margin-top:8px;">
+          <div class="drop-zone" style="display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;" id="oh_file_zone">
             <button class="btn small" id="oh_paste_btn">Parse &amp; add</button>
             <span class="helptext" style="margin:0;">or</span>
             <button class="btn small ghost" id="oh_file_btn">Choose file (CSV, Excel, or PDF)</button>
             <input type="file" id="oh_file" accept=".csv,.txt,.xlsx,.xls,.pdf" style="display:none">
             <button class="btn small ghost" id="oh_folder_btn">Choose folder</button>
             <input type="file" id="oh_folder" style="display:none">
+            <span class="helptext" style="margin:0;">or drag and drop file(s) here</span>
           </div>
           <div id="oh_paste_feedback" class="helptext" style="margin:6px 0;"></div>
         </div>
@@ -8895,6 +9059,10 @@ const PriorYearsModule = {
     wireFileUpload(holdCard.querySelector('#oh_file'), holdCard.querySelector('#oh_paste'), holdCard.querySelector('#oh_paste_btn'));
     holdCard.querySelector('#oh_folder_btn').onclick = ()=> holdCard.querySelector('#oh_folder').click();
     wireFolderUpload(holdCard.querySelector('#oh_folder'), holdCard.querySelector('#oh_paste'), holdCard.querySelector('#oh_paste_btn'));
+    // Same single-zone/two-input resolver as Prior Years' residency panel above.
+    FA.wireDragDrop(holdCard.querySelector('#oh_file_zone'), (files)=>
+      files.length > 1 ? holdCard.querySelector('#oh_folder') : holdCard.querySelector('#oh_file')
+    );
 
     function renderOHRows(){
       const el = holdCard.querySelector('#oh_rows');
@@ -14398,11 +14566,12 @@ function renderPasteCard(content){
     <h3>Auto-detect from a bank statement</h3>
     <p class="helptext" style="margin-bottom:8px;">Paste raw statement text as-is (or upload CSV/TXT/Excel) — column order doesn't matter. Each line is classified as income or expense from its description and any CR/DR marker (same validated approach as the Debt &amp; Loan Tracker's EMI detector), with a best-effort category guess for expenses against the categories you've defined above. Nothing is added until you review and confirm below.</p>
     <textarea id="ie_paste" rows="4" placeholder="Paste statement rows here"></textarea>
-    <div style="display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;">
+    <div class="drop-zone" style="display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;" id="ie_file_zone">
       <button class="btn small primary" id="ie_scan_btn">Scan statement</button>
       <span class="helptext" style="margin:0;">or</span>
       <button class="btn small ghost" id="ie_file_btn">Choose file (CSV/TXT/Excel)</button>
       <input type="file" id="ie_file" accept=".csv,.txt,.xlsx,.xls" style="display:none">
+      <span class="helptext" style="margin:0;">or drag and drop a file here</span>
     </div>
     <div id="ie_paste_feedback" class="helptext" style="margin:6px 0;">${pasteFeedback}</div>
     <div id="ie_staging"></div>
@@ -14410,6 +14579,7 @@ function renderPasteCard(content){
   content.appendChild(card);
   card.querySelector('#ie_file_btn').onclick = ()=> card.querySelector('#ie_file').click();
   wireFileUpload(card.querySelector('#ie_file'), (txt)=>{ card.querySelector('#ie_paste').value = txt; });
+  FA.wireDragDrop(card.querySelector('#ie_file_zone'), card.querySelector('#ie_file'));
   card.querySelector('#ie_scan_btn').onclick = ()=>{
     scanStatement(card.querySelector('#ie_paste').value);
     pasteFeedback = '';

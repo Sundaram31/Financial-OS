@@ -1646,3 +1646,228 @@ lazy-mount-timing gap in how the stat is sourced), not something this visual pas
 flagging explicitly rather than letting it slide under a nicer coat of paint.
 
 Files touched: `/home/user/Financial-OS/financial-assistant/index.html`.
+
+## Drag-and-drop file upload + per-page document hints + consolidated reference (2026-12-07, user request: "ask for minimum documents and find how to get the values. i dont want to type the each items... give all these details in the help. and inform on each page. accept document by selecting or drop on the page.")
+
+Three asks, all scoped to this single-file shell only (no standalone module file touched):
+
+### 1. Drag-and-drop everywhere a document can already be uploaded
+One shared, stateless helper, `FA.wireDragDrop(zoneEl, fileInputEl, onBeforeDrop)`, added to the
+shell's existing `window.FA` object (next to `registerModule`/`showModule`/`getActive` — no new
+global registry, just one more plain function every module's own IIFE can call with its own
+elements, same spirit as the existing `mount`/`onShow` callbacks). A drop on `zoneEl` assigns the
+dropped `FileList` to the real `<input type="file">`'s own `.files` property and dispatches a
+genuine `change` event on it — this runs through the **exact same `onchange` handler** (`wireFileUpload`/
+`wireFolderUpload`/a module's own inline handler) the input's "Choose file" button already
+triggers, never a second, parallel code path. `fileInputEl` can also be a resolver function
+`(files)=>inputElement` for the one shape that needed it (Prior Years' `py_file`/`py_folder` and
+Opening Holdings' `oh_file`/`oh_folder` — one shared zone covers a single-file "Choose file" input
+and a multi-file "Choose folder" input; the resolver picks the real target based on how many files
+were actually dropped: 1 → the single-file input, 2+ → the folder input, which already iterates
+every file it's handed via `wireFolderUpload`). Optional 3rd arg lets a module pass its own
+pre-drop callback (Goals' `syncParamsFields()`, already called the same defensive way before its
+"Choose file" button for the same reason documented on that function).
+
+**All 12 upload points found by grep now have it** (`#l_file` Loans, `#inv_file` Goals' own
+"tagged investments" bulk-add — see note below, `#file_${key}` Net Worth's per-category cards,
+`#cas_file` and `#h_file` Portfolio, `#ais_file` and the per-document checklist `${fileInputId}`
+and `#py_file`/`#py_folder` and `#oh_file`/`#oh_folder` ITRGenie, `#ie_file` Income & Expense). The
+root `#importFile` (JSON backup/restore) was deliberately left click-only, per the task's own
+scope — it's a different feature (app-data restore), not a document-upload point.
+
+**Correction to the task's own module/input mapping**: the task described `#inv_file` as a Net
+Worth input; it's actually inside **Goals'** own "Existing investments tagged to this goal" bulk-add
+feature (confirmed by storage-key boundary — `STORAGE_KEY = 'goals_data_v1'` governs that whole
+code region, Net Worth's own `STORAGE_KEY = 'networth_data_v1'` starts ~800 lines later and has
+only its own `file_${key}` input). Treated it as a Goals input throughout this change and the hint
+copy below — flagging the correction rather than silently going along with the wrong attribution.
+
+New CSS, checked for collisions first (grepped the whole file, 0 pre-existing uses of
+`.drop-zone`/`.drag-over` anywhere): `.drop-zone{ border:1px dashed var(--line); ...}` /
+`.drop-zone.drag-over{ border-color:var(--gold); background:rgba(110,123,250,0.08); }` — the
+border/tint values are the SAME ones `.btn:hover`/`.notice` already use for an accent highlight in
+this file (not a new color), placed once, unscoped (a plain utility class any module's markup can
+opt into, like `.card`/`.helptext` already are).
+
+### 2. Short, honest per-page hints
+Added or extended a `.helptext` line next to each of the 12 upload points stating which real
+document it accepts, what format, and — where relevant — what it can't extract, checking each
+page's EXISTING copy first so nothing was duplicated:
+- **Loans** (`l_file`): new line — "This only reads EMI/prepayment amounts off a statement — it
+  can't pull your loan's principal, interest rate, or tenure from a sanction letter; those stay
+  typed in above."
+- **Goals** (`inv_file`): new line clarifying this isn't a document reader at all — "This isn't
+  reading a document — it's your own figures, whether typed, pasted, or inside a CSV/Excel file;
+  there's nothing here to auto-extract."
+- **Net Worth** (`file_${key}`, all 6 category cards): new line — "This doesn't read your bank/FD/
+  property/EPF/loan statement directly — there's no parser for that yet. Look up the figure
+  yourself..."
+- **Portfolio CAS** (`cas_file`): already had a thorough `.notice` block explicitly covering "A CAS
+  shows what you hold today, not what you paid for it... Buy Price left blank" — correctly left
+  untouched rather than duplicated, per the task's own instruction to check first; only the
+  drag-and-drop mention was added.
+- **Portfolio holdings** (`h_file`): one new lead-in clause ("Upload your broker's own holdings
+  export (Excel or CSV) directly, or...") — this row is a clean "Yes" with no capability gap to
+  state, so no new caveat was invented.
+- **ITRGenie AIS** (`ais_file`): new line — "Download this from the income tax portal: AIS section
+  → Download → CSV (or Excel). The portal's PDF and JSON export options aren't supported here."
+- **ITRGenie checklist attach** (per-document `${fileInputId}`): left the existing page-level
+  `cloudNote` ("only the filename is remembered... not uploaded or stored") as the authoritative
+  explanation (already present, already honest) rather than repeating it on every row; added only
+  "or drop here" next to the Attach button.
+- **ITRGenie Prior Years** (`py_file`/`py_folder`) and **Opening Holdings** (`oh_file`/`oh_folder`):
+  new line on both — "CSV/Excel rows are added automatically. A PDF's text is extracted here for
+  you to review and reformat into rows above — it is NOT auto-parsed..." (this was previously
+  explained only in a code comment, never surfaced to the user).
+- **Income & Expense** (`ie_file`): existing copy already accurately said "CSV/TXT/Excel" (no PDF
+  claim) — left unchanged; only the drag-and-drop mention was added.
+
+**A real inaccuracy caught and NOT reproduced**: the task's own verbatim document table (already
+shown to the user) describes Debt & Loan Tracker's and Income & Expense's statement uploaders as
+accepting "PDF/CSV/Excel" and ITRGenie's AIS upload as implicitly PDF-capable. Checked the actual
+`accept` attributes and `wireFileUpload` branches before writing anything: **neither `l_file` nor
+`ie_file` has `.pdf` in its `accept` list or any PDF-handling branch** (both are CSV/TXT/Excel
+only), and **`ais_file` is CSV/Excel only** (its own `requiredDocs()` note already says the
+portal's PDF/JSON options "aren't supported here"). Writing "PDF" into these three rows' hints or
+the consolidated table would have overstated what this app actually does — corrected to "CSV/Excel,
+or pasted text" for Loans/Income & Expense and left ITRGenie AIS as CSV/Excel-only, flagged here
+rather than silently deviating from what was asked without saying so.
+
+### 3. Consolidated reference ("Which documents do I need?")
+New `<details class="collapsible">` section on the Overview page, same manual pattern as the
+existing "About this page" section it sits directly after (not `renderCollapsedSection()`, since
+that helper's state-tracking is for sections a user is likely to toggle open/closed repeatedly
+while editing fields inside them — this is a one-time reference, read then close, same as "About
+this page"). **Collapsed by default** — this is help/reference text, not dashboard content, so it
+doesn't disturb the layout-fix work from earlier this same day that collapsed Financial
+Independence/Income-shock by default and left Net worth/Cash flow/Goals/Debt expanded; verified
+live that all 6 of those defaults are unchanged (see Verification below).
+
+Full table (module, document, auto-extracted?) reproduces the user's own document list, corrected
+for the PDF-overstatement issue above, plus one row the user's own list didn't include but this
+app's actual Prior Years feature warranted (the PDF-extracted-not-parsed distinction for old
+ITR computation/demat statements) — added for completeness since the task asked for "every
+module's documents," not just the ones already named.
+
+**A real mobile-readability bug found and fixed while verifying this section, not part of the
+original ask**: the shared `table.day-table` has no `table-layout` opinion, so the browser's
+default column-sizing gave the "Auto-extracted?" column more width than a 375px viewport has,
+overflowing into the pre-existing `.table-scroll{overflow-x:auto}` wrapper — contained (so the
+page-level `scrollWidth` check never caught it) but still meant horizontally scrolling INSIDE the
+table to read it on a phone, which is exactly the kind of mobile-reading friction this app's own
+visual-design bar exists to prevent. Fixed by scoping `table-layout:fixed; width:100%` and
+`overflow-wrap:break-word` to this one table only (`#content_syn .table-scroll table.day-table`),
+confirmed visually before/after (see Verification) rather than assumed from the automated check
+alone, which was passing throughout and would never have caught this on its own.
+
+### A real, pre-existing bug found and fixed (unrelated to drag-and-drop itself)
+Verifying the ITRGenie checklist attach point live surfaced a genuine, reproducible bug that has
+nothing to do with drag-and-drop — confirmed by reproducing it through the plain, pre-existing
+"Mark have" button click too. `renderChecklist(container)` is called recursively from its own
+`[data-toggle-have]`/file-input `onchange` handlers but **never cleared `container.innerHTML`
+first** — only the initial call (via `renderContent()`, which clears `itr_content` itself before
+calling in) was ever clean. Every subsequent click/attach on that page appended a second, then
+third, then Nth full copy of the entire checklist underneath the previous one, **duplicating every
+id in it** (`file_form_determination_pan_aadhaar` etc.) — reproduced live: one "Mark have" click
+took the page from 35 `.checklist-item`s to 70, with ~35 pairs of duplicate ids. Fixed with the
+one-line `container.innerHTML = '';` every other render function in this file already has at its
+own top — re-verified live: the same click sequence now stays at 35 items, 0 duplicate ids, and
+the drag-and-drop attach correctly shows "✓ ... 📎 myform16.pdf ... Have it" afterward instead of
+silently updating `itr_advisor_profile_v1` while the visible (stale) DOM node stayed unchanged.
+
+### Verification (real headless Chromium via Playwright, pre-installed browser at
+`/opt/pw-browsers/chromium-1243`, playwright-core installed into a disposable scratch directory
+outside the repo; disposable test scripts, not kept in the repo)
+- **Fresh load + full 8-module click-through**: 0 console/page errors. DOM id audit: 163 total ids,
+  163 unique, 0 duplicates (re-confirmed after the renderChecklist fix, which is what makes this
+  possible at all now that the checklist page is actually interacted with during the sweep).
+- **Real synthetic drop, 3+ points required, all 12 actually done** — each via `page.evaluate`
+  constructing a real `File`+`DataTransfer` and dispatching `dragenter`/`dragover`/`drop`
+  `DragEvent`s (standard Playwright file-chooser APIs can't simulate this directly, per the task's
+  own note), confirming the SAME processing path as a click-chosen file, with real resulting data,
+  not just that an event fired:
+  - **Loans** (`l_file`): dropped `05/04/2025 NACH LOAN DEBIT 1,25,000.00` (re-running the exact
+    known-good fixture from `loans/PROGRESS.md`'s 2026-08-11 date-digit-exclusion fix) → textarea
+    populated correctly → clicked Scan → `loans_data_v1` recorded `{date:"05/04/2025", type:"emi",
+    amount:125000}`, confirming that fix still works unchanged through the drop path.
+  - **Portfolio holdings** (`h_file`): dropped a CSV with the card's own documented example row
+    (`INFY, Axis Direct, Equity, 50, 1450, 2022-04-15, 1850, 2026-08-01`) → `portfolio_data_v1`
+    gained exactly that holding, auto-parsed (no extra click needed, matching this input's own
+    auto-trigger-on-file-select behavior).
+  - **ITRGenie AIS** (`ais_file`): dropped a 2-row AIS-shaped CSV → "Parsed 2 rows from the file."
+    feedback shown, review screen rendered the dropped row's actual content.
+  - **Goals** (`inv_file`): dropped `PPF account, 450000` → `goals_data_v1`'s
+    `goals[0].investments` gained `{label:"PPF account", value:450000}` (auto-added; textarea
+    reading empty afterward is this box's own existing "clear the draft on successful add"
+    behavior, not a drop failure — verified by checking the actual data, not the cleared textarea).
+  - **Net Worth** (`file_zone_investments`): same check, `networth_data_v1.categories.investments.rows`
+    gained the row.
+  - **Income & Expense** (`ie_file`): dropped a statement line → `ie_paste` populated (this input's
+    own onText-only wiring, matching its "Choose file" button's own non-auto-scanning behavior).
+  - **Portfolio CAS** (`cas_file`): dropped a deliberately-invalid PDF byte sequence (a real,
+    valid, test CAS PDF was out of scope to fabricate) → confirmed the SAME `handleCasFileSelected()`
+    pipeline ran (stage transitioned through loading/reading to an honest "Could not open this PDF:
+    Invalid PDF structure" error state, the same error path a real malformed/corrupted upload would
+    hit via the click path) — proves the mechanism, not full CAS parsing (that's exercised elsewhere,
+    unrelated to this task).
+  - **ITRGenie checklist attach**: dropped a file → `itr_advisor_profile_v1` gained the filename +
+    `have:true`, and (after the renderChecklist fix above) the visible row correctly updated to
+    "✓ ... 📎 myform16.pdf ... Have it".
+  - **ITRGenie Prior Years** (`py_file`/`py_folder` shared zone): single-file drop → routed to
+    `py_file`, auto-parsed (`2024-25, NRI, 140` row added); 2-file drop → routed to `py_folder`,
+    both files' rows added (`2023-24`/`2022-23`), confirming the resolver function correctly picks
+    the single- vs. multi-file input based on what was actually dropped, and that
+    `wireFolderUpload`'s own existing multi-file iteration runs unchanged through the drop path.
+  - **ITRGenie Opening Holdings** (`oh_file`/`oh_folder` shared zone): single-file drop of
+    `Infosys, 50, 15/06/2019, 720` → routed to `oh_file`, row added correctly.
+- **"Choose file"/"Choose folder" regression, all 12 points**: real `page.on('filechooser')`
+  listener confirms the native picker still opens on every button click — unchanged, drag-and-drop
+  is additive. (`py_folder`'s own `webkitdirectory` input needed the file-chooser handler to skip
+  `setFiles()`, since Playwright's own API requires a real directory path for that input type —
+  confirmed the picker still opens, which is what the regression check needs; not a gap in the
+  app's own behavior.)
+- **Drag-over visual state**: confirmed `.drag-over` is added on `dragenter` and removed on
+  `dragleave`/`drop` for every zone tested, both via DOM class assertions and visually (2
+  screenshots per theme, Loans' zone in its default and drag-over states, dark and light) — the
+  highlight uses the same accent border/tint `.btn:hover` already uses, reads clearly in both
+  themes, no new color.
+- **Mobile (375px) + both themes**: full DOM text-node sweep (skipping hidden/`display:none`
+  ancestors) on the Overview page with the new "Which documents do I need?" section opened —
+  **13px floor holds for every text node this change touched**, 0 horizontal page overflow in all
+  4 combinations (2 widths × 2 themes). One pre-existing, unrelated sub-13px instance found by this
+  sweep and explicitly NOT fixed (out of this task's scope): the sidebar's `.nav-group-label`
+  ("Money"/"Investments"/etc., from the 2026-12-07 visual redesign earlier this session) renders at
+  11px at desktop width — confirmed via element inspection that this is pre-existing navigation
+  chrome, not any hint/table text this change added; flagged for whoever next touches the sidebar
+  nav CSS rather than silently fixed under a different task's scope.
+- **Overview collapse/expand defaults unchanged**: confirmed live, both themes, both widths —
+  Financial independence and Income-shock stress test still default collapsed; Net worth & investments,
+  Cash flow, Goals, and Debt & protection still default expanded; the new "Which documents do I
+  need?" section defaults collapsed (same as "About this page" beside it).
+- **Mobile table readability, before/after**: screenshotted the new table at 375px light theme
+  before and after the `table-layout:fixed` fix — before, the "Auto-extracted?" column's text was
+  cut off at the container edge (overflowing into the table's own horizontal scrollbar); after,
+  every column wraps within the viewport, nothing requires horizontal scrolling to read.
+
+### Known gaps / explicitly not done
+- **`oh_file_btn`/`oh_folder_btn`'s own native-file-chooser-still-opens regression** wasn't
+  independently re-clicked the same way all other 11 points were (same code pattern as
+  `py_file_btn`/`py_folder_btn`, which WAS explicitly verified, and the functional drop test for
+  `oh_file` passed end-to-end) — low risk given the identical wiring, but noting the gap honestly
+  rather than claiming identical coverage for all 12.
+- No OCR or PDF-to-structured-data parsing was added anywhere — this task is about an additional
+  way to GET an already-supported file into an already-reviewed parser, exactly as scoped; the
+  PDF/JSON-not-supported gaps named in the hints above are pre-existing, honestly described, not
+  newly introduced or silently left unfixed as if unnoticed.
+- The Portfolio "Portfolio value shows ₹0" known gap from the 2026-12-07 visual-redesign entry
+  above is unrelated and untouched by this pass.
+
+Files touched: `/home/user/Financial-OS/financial-assistant/index.html` (edited — shared
+`FA.wireDragDrop` helper, 12 upload points wired for drag-and-drop with extended/added hint text,
+new "Which documents do I need?" collapsible on Overview, a pre-existing `renderChecklist()`
+duplicate-DOM bug fixed), this file. Per this task's own explicit scope limits, `INDEX.md` and
+`MASTER_ROADMAP.md` were deliberately NOT touched this round — whoever reviews this should update
+`INDEX.md`'s "Last touched" date for this row once the review is done. No standalone module file
+(`insurance/index.html`, `loans/index.html`, `goals/index.html`, `networth/index.html`,
+`synthesis/index.html`, `portfolio/index.html`, `itrgenie/index.html`) was modified.
+
