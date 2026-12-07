@@ -1563,3 +1563,86 @@ figure) correctly keeps the section open across the resulting re-render, not sna
 exactly the same content, just inside a `<details>` instead of directly in the page flow.
 
 Files touched: `/home/user/Financial-OS/financial-assistant/index.html`.
+
+## Visual redesign (2026-12-07, user request: "the colour the style, the layout. change
+everything to look like latest and easy to find items")
+A deliberate, explicit departure from the ledger/serif/gold identity this project built up over
+many prior sessions -- not a drift from it, a direction change the user asked for outright. Scoped
+to this single-file shell only (financial-assistant/index.html); the 7 standalone module files are
+untouched, same as every other change in this project.
+
+**Color**: new palette, same variable names throughout (`--gold`/`--gold-dim` still mean "primary
+accent," not literally gold) -- a values-only change, so every one of the hundreds of existing
+`var(--gold)`/etc. call sites across all 8 modules updated automatically with ONE edit to the
+single, already-deduped `:root`/`body[data-theme="light"]` block. Verified AA contrast with the
+real relative-luminance formula (not eyeballed) before committing to the values:
+- Dark: `--bg:#0B0E14 --panel:#12151C --text:#E9ECF1 --muted:#8991A0 --gold:#6E7BFA
+  --green:#3DD68C --rust:#F0665E` — text/panel 15.4:1, muted/panel 5.8:1, accent/panel 5.1:1,
+  green/panel 9.7:1, rust/panel 5.9:1.
+- Light: `--bg:#FFFFFF --panel:#F7F8FA --text:#1A1D24 --muted:#666D7A --gold:#4C56D6
+  --green:#157A45 --rust:#B8362E` — text/panel 15.9:1, muted/panel 4.9:1, accent/panel 5.5:1,
+  green/panel 5.1:1, rust/panel 5.5:1 (green/rust both needed darkening from an initial pick that
+  measured 3.4:1/4.1:1 — caught by the same contrast check, not shipped unchecked).
+Also updated every place a color was hardcoded directly instead of referencing a token (a
+`.btn:hover`/`.tag.gold`/`.notice`/`.stat-tile.accent` rgba() using the old gold's literal RGB, plus
+3 separate hardcoded hex arrays used for allocation-chart category colors in Net Worth/Portfolio)
+so nothing visually reverted to the old palette in spots the token change alone didn't reach;
+new 6-color qualitative chart palette re-checked for contrast against the charts' own fixed dark
+label text (`#141414`), all 6 clearing 5:1+.
+
+**Type**: found that neither `'IBM Plex Mono'` nor `'Source Serif 4'` was ever actually embedded in
+this offline-first app (no `@font-face`, no CDN link — confirmed by grep) — on most real devices
+they were silently falling back to `'Courier New'`/`Georgia` the whole time, which is likely part
+of why this read as dated rather than deliberately retro. Replaced both (same variable names,
+`--mono`/`--serif`, so every existing reference updates automatically) with real system-native
+stacks: `--mono: ui-monospace, 'SF Mono', 'Cascadia Code', 'Roboto Mono', Consolas, monospace` and
+`--serif: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif` (kept
+the `--serif` name for the heading/display variable despite it no longer being a serif, to avoid a
+sweeping rename across 38 call sites for a label-only distinction). Zero new bytes, zero network
+calls — still fully offline.
+
+**Shape**: corner radius bumped modestly for a softer, more current feel without repeating the
+2026-12-01 "pill-shaped progress bar read as a game UI" mistake — `.card`/`.result-box` 6px→10px,
+`.btn` 4px→8px, `.field input` 4px→7px. None of these approach radius-equals-half-height on any
+element; verified by eye against the same screenshot-comparison method that caught the earlier bar
+issue.
+
+**Navigation ("easy to find items")**: replaced the flat horizontal row of 8 equal nav tabs
+(wrapped to 2 lines, nothing distinguishing one module from another) with a grouped, always-visible
+left sidebar — Overview ungrouped at top (it's the home view, not a category member), then Money
+(Income & Expense, Net Worth), Investments (Portfolio), Protection (Insurance, Debt & Loan),
+Planning (Goals), Tax (ITRGenie). New `.shell-body` row-direction wrapper nests the sidebar+content
+split one level below `.app` (which stays column-direction, header-then-body, unchanged) — done
+this way specifically to avoid disturbing ITRGenie's own already-fixed `#content_itr{
+flex-direction:column }` rule from the previous batch (that fix is about `#content_itr`'s
+relationship with its OWN nested `.body-flex`, which holds regardless of what direction its new
+parent, `.shell-body`, uses — re-verified live rather than assumed, see below). Added `min-width:0`
+to every content container (not just ITRGenie's) as a defensive measure against the same class of
+content-based-minimum-width overflow bug that fix originally addressed, now that all of them sit as
+row-siblings of a fixed-width sidebar instead of column-children of `.app`.
+
+Mobile (<760px): sidebar collapses to the same horizontal-scrollable-strip pattern ITRGenie's own
+internal nav already used at this exact breakpoint (reused, not invented) — group labels hidden
+(a vertical group heading doesn't read well in a single scrolling row), items keep their own
+distinguishing label text. Added a mask-image edge fade on the scrollable strip (same "there's more
+here" purpose as Portfolio's own `.tab-bar-wrap.has-overflow::after` cue elsewhere in this file,
+done via CSS mask instead of JS-detected overflow since this bar always exceeds its own width on a
+phone — there's no "sometimes it fits" case to detect, unlike Portfolio's tab bar).
+
+**Verified live** (real headless Chromium, not assumed): clicked every nav item via real UI clicks
+(not `FA.showModule()` directly) across all 8 modules, 0 console errors. Specifically re-tested the
+highest-risk regression — ITRGenie's horizontal-overflow fix from the Portfolio/ITRGenie merge
+batch — at both 1400px and 375px: 0px overflow in both cases, confirming the new `.shell-body`
+row-direction wrapper didn't reintroduce the bug that fix exists to prevent. Mobile nav correctly
+measured `flex-direction:row` at 375px; re-ran the overflow check across all 7 non-ITRGenie modules
+at 375px too, 0px everywhere. Full text-node sweep, both themes, 6 modules, 375px: minimum font size
+13px everywhere (the established floor), 0 regressions. Screenshots taken in both themes at
+1280px and mobile light at 390px for visual review.
+
+**Known gap, pre-existing, not touched by this pass**: Portfolio's own "Portfolio value"/"Current
+value" stat tiles still show ₹0 against seeded holdings in a fresh-container test — this is a
+functional/data-computation issue unrelated to color/type/layout (likely an FX-rate or
+lazy-mount-timing gap in how the stat is sourced), not something this visual pass fixes or masks;
+flagging explicitly rather than letting it slide under a nicer coat of paint.
+
+Files touched: `/home/user/Financial-OS/financial-assistant/index.html`.
