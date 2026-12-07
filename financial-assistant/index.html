@@ -4037,6 +4037,28 @@ function renderNeedsAttentionDigest(container){
 // ============================================================
 // PAGE ASSEMBLY
 // ============================================================
+// In-memory only, same pattern as casImportOpen/transactionLogOpen elsewhere in this app --
+// remembers each section's open/closed state across this module's own re-renders (triggered by
+// any edit inside one of these sections) so expanding a section to edit something doesn't snap it
+// shut the instant the edit triggers a re-render. Resets to each section's own default on a fresh
+// page load, same as every other collapsible in this file.
+let sectionOpenState = {};
+function renderCollapsedSection(parent, title, renderFn, defaultOpen){
+  const details = document.createElement('details');
+  details.className = 'collapsible';
+  if(!(title in sectionOpenState)) sectionOpenState[title] = !!defaultOpen;
+  if(sectionOpenState[title]) details.open = true;
+  details.ontoggle = ()=>{ sectionOpenState[title] = details.open; };
+  const summary = document.createElement('summary');
+  summary.textContent = title;
+  details.appendChild(summary);
+  const body = document.createElement('div');
+  body.className = 'details-body';
+  details.appendChild(body);
+  parent.appendChild(details);
+  renderFn(body);
+}
+
 function render(){
   const content = document.getElementById('content_syn');
   content.innerHTML = '';
@@ -4054,32 +4076,25 @@ function render(){
 
   renderOverview(content);
 
-  const tFI = document.createElement('div'); tFI.className='section-title'; tFI.textContent='Financial independence';
-  content.appendChild(tFI);
-  renderFICard(content);
-
-  const tShock = document.createElement('div'); tShock.className='section-title'; tShock.textContent='Income-shock stress test';
-  content.appendChild(tShock);
-  renderIncomeShockCard(content);
-
-  const t1 = document.createElement('div'); t1.className='section-title'; t1.textContent='Net worth & investments';
-  content.appendChild(t1);
-  renderNetWorthCard(content);
-  renderConcentrationCard(content);
-  renderPortfolioCard(content);
-
-  const tCF = document.createElement('div'); tCF.className='section-title'; tCF.textContent='Cash flow';
-  content.appendChild(tCF);
-  renderIncomeExpenseCard(content);
-
-  const t2 = document.createElement('div'); t2.className='section-title'; t2.textContent='Goals';
-  content.appendChild(t2);
-  renderGoalsCard(content);
-
-  const t3 = document.createElement('div'); t3.className='section-title'; t3.textContent='Debt & protection';
-  content.appendChild(t3);
-  renderLoansCard(content);
-  renderInsuranceCard(content);
+  // Layout fix (2026-12-07, user feedback -- "change the layout, i don't like it"): every section
+  // below used to render fully expanded, one after another, making this page the same ~6000px
+  // wall of content the old standalone Synthesis page always was -- fine for a page people visited
+  // deliberately to dig into one projection, wrong for a page that's now the app's default landing
+  // view and is supposed to read as a quick dashboard, not a merged dump of five modules' full
+  // detail. Sections that are genuinely passive "here's your picture, glance and go" monitoring
+  // (Net worth, Cash flow, Goals, Debt & protection -- all stat displays with little or no input)
+  // stay expanded by default. The two heavy, input-dense CALCULATORS (Financial independence,
+  // Income-shock stress test -- each a form with half a dozen+ editable fields, together roughly
+  // half this page's total height) collapse by default instead, since they're tools someone dives
+  // into occasionally, not something to glance at -- same `renderCollapsedSection()` helper, same
+  // `.collapsible`/`.details-body` convention every other collapsible section in this app already
+  // uses, not a new pattern.
+  renderCollapsedSection(content, 'Financial independence', renderFICard, false);
+  renderCollapsedSection(content, 'Income-shock stress test', renderIncomeShockCard, false);
+  renderCollapsedSection(content, 'Net worth & investments', (c)=>{ renderNetWorthCard(c); renderConcentrationCard(c); renderPortfolioCard(c); }, true);
+  renderCollapsedSection(content, 'Cash flow', renderIncomeExpenseCard, true);
+  renderCollapsedSection(content, 'Goals', renderGoalsCard, true);
+  renderCollapsedSection(content, 'Debt & protection', (c)=>{ renderLoansCard(c); renderInsuranceCard(c); }, true);
 
   const details = document.createElement('details');
   details.className = 'collapsible';

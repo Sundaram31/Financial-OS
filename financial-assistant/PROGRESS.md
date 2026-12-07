@@ -1533,3 +1533,33 @@ empty, confirming the user's deliberate clear is now respected across tab switch
 regression re-run after the fix: 0 console errors.
 
 Files touched: `/home/user/Financial-OS/financial-assistant/index.html`.
+
+## Layout fix (2026-12-07, user feedback: "change the layout, i don't like it")
+Investigated via screenshot comparison (same method that found the pill-shaped-progress-bar issue
+earlier this session) rather than guessing at what "the layout" meant. Found a concrete, specific
+cause: Overview was carrying over the old standalone Synthesis page's structure verbatim — every
+section (Financial Independence calculator, Income-shock stress test, Net worth, Concentration,
+Portfolio performance, Cash flow, Goals, Debt & protection) rendered fully expanded, one after
+another, making the page ~6,370px tall on a realistic dataset. Fine for a page people visited
+deliberately to dig into one projection; wrong for a page that's now the app's default landing
+view and needs to read as a quick dashboard.
+
+Fixed by adding `renderCollapsedSection()` (collapsed/expanded state tracked in-memory, same
+pattern as `casImportOpen`/`transactionLogOpen` elsewhere in this app, so expanding a section to
+edit a field inside it doesn't snap shut the instant the edit triggers a re-render) and splitting
+sections into two groups:
+- **Collapsed by default**: Financial independence, Income-shock stress test — both are
+  input-dense calculators (half a dozen+ editable fields each) someone dives into occasionally,
+  not something to glance at, and together were roughly half the page's total height.
+- **Expanded by default**: Net worth & investments, Cash flow, Goals, Debt & protection — all
+  genuinely passive "here's your picture" monitoring content with little or no input, which is
+  what a dashboard's default view should actually show.
+
+Verified live: both calculators correctly collapsed on fresh load, the four monitoring sections
+correctly expanded; page height dropped from ~6,370px to ~4,220px on the same realistic fixture;
+expanding a collapsed section and editing a field inside it (e.g. the FI card's monthly-investment
+figure) correctly keeps the section open across the resulting re-render, not snapped shut; full
+8-module regression re-run, 0 console errors. No data/logic change — every card still renders
+exactly the same content, just inside a `<details>` instead of directly in the page flow.
+
+Files touched: `/home/user/Financial-OS/financial-assistant/index.html`.
