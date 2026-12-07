@@ -1248,3 +1248,288 @@ session once real usage shows it matters.
 Full 8-module regression (ins→ln→gl→nw→syn→pf→itr→ie) re-run after both fixes: 0 console errors.
 
 Files touched: `/home/user/Financial-OS/financial-assistant/index.html`.
+
+## Updated (2026-12-07) — Synthesis made the default landing view ("Overview"), live refresh, consolidated "Needs your attention" digest, Income & Expense card
+
+**This is the last planned batch of the single-file merge project** per `SINGLE_FILE_ARCHITECTURE.md`'s
+migration order (all 8 modules already existed in the shell as of the previous entry). The user's own
+framing of what this app should be: "a financial assistant... all the person required advice and
+suggestion for the financial advice what I can get. all the investment and income has to be
+monitored." The shell previously landed on Insurance Tracker (a hardcoded default) and showed a flat
+menu of 8 equal tabs — there was no single place leading with "here's your whole picture and what
+needs your attention." This batch makes that real, reusing what already existed rather than inventing
+new UI patterns, per the task's explicit instruction.
+
+### 1. Synthesis is now the default landing view; Refresh preserves the active tab
+- The shell's bottom init script's hardcoded `FA.showModule('ins')` is now:
+  `FA.showModule((rememberedModule && FA.modules[rememberedModule]) ? rememberedModule : 'syn')`.
+- The DOM-level default also changed: previously `#content_ins` had no inline `display:none` (so it
+  was visible even before any JS ran), and `#content_syn` did. Swapped — `#content_syn` is now the
+  one container with no inline `display:none`.
+- **Refresh-preserves-tab fix**: `FA.showModule(id)` (the shell's own registry function) now writes
+  the active module id to `sessionStorage` under a new shell-owned key, `fa_active_module_v1`, on
+  *every* call — not just before a reload, so there's no risk of a code path that switches tabs
+  without also remembering it. The bottom init script reads this key back (falling back to `'syn'`
+  if absent, or if it names a module that doesn't exist — defensive against a stale/corrupted value)
+  instead of always calling `FA.showModule('ins')`. `sessionStorage`, not `localStorage`, deliberately:
+  a genuinely fresh tab/session should still land on Overview (the real default), but a Refresh
+  (`location.reload()`) within the *same* tab should return to wherever the user actually was.
+  Verified live (see Verification below): switch to a non-default tab, click Refresh, land back on
+  the same tab, not Insurance.
+
+### 2. Synthesis's staleness problem fixed: `onShow`, not just `mount`
+Synthesis's own in-UI disclosure ("it reads localStorage once when the page loads, not
+continuously") was honest and fine when Synthesis was a standalone page — loading the page WAS the
+refresh. It became real, documented friction (see the previous batch's "what surprised me" #3) once
+Synthesis became the default landing view people return to repeatedly after editing another tab.
+
+- Added a new, optional `onShow` callback to the registry's `FA.registerModule()` — a sibling to the
+  existing `mount` callback, not an extension of it, because the two have genuinely different
+  semantics: `mount` runs **once**, the first time a module is shown (used today for Portfolio's/
+  ITRGenie's lazy-DOM-build); `onShow` runs **every single time** a module becomes the active tab,
+  including the first time. `FA.showModule(id)` now calls `activeMod.onShow()` (if registered)
+  unconditionally on every switch, right after the existing mount-on-first-show logic. This is
+  intentionally thin shell surface, same spirit as `mount` — the shell just invokes a callback the
+  module itself registered; it never reaches into a module's own variables/functions, so no new
+  cross-module JS coupling is introduced (modules still only ever talk to each other through
+  localStorage, per `SINGLE_FILE_ARCHITECTURE.md`'s non-negotiables).
+- Synthesis's own top-level `const nwData/goalsData/portfolioData/loansData/insuranceData` reads
+  (plus the new `ieData`, see below) became `let`s, reassigned by a new `refreshModuleData()`
+  function — re-reads all six keys fresh, recomputes `goalsMonthlyTotal`/`efGoalForFI`, and re-runs
+  the three one-time-convenience prefills (annual income from Insurance; FI monthly investment from
+  Goals' SIPs; FI monthly expenses from an Emergency-fund goal). Each prefill's own `data.xxx===''`
+  guard keeps it idempotent on repeat calls, exactly as before — once a value has been set once (by
+  prefill or by the user), later calls never overwrite it. `refreshModuleData()` is called once at
+  the IIFE's top level (replacing the old one-time top-level code) and again every time via
+  `FA.registerModule({..., onShow: function(){ refreshModuleData(); render(); } })`. Every function
+  that reads `nwData`/`goalsData`/etc. (all the existing card renderers) already reads them as
+  closure variables, so reassignment is picked up automatically with zero change needed to any of
+  those functions.
+- Verified live, the exact scenario the task required: edited a Goals value (added a goal named with
+  a unique marker string via the real guided form), switched straight to the Synthesis/Overview tab
+  **without reloading**, confirmed the marker appeared immediately. Also verified a second, adjacent
+  case the fix needed to get right: a user-entered value Synthesis owns itself (the Insurance-
+  adequacy card's annual-income field) survives repeated `onShow` refresh cycles untouched — typed a
+  new value, switched away and back three times, confirmed it was neither reset nor overwritten by
+  the prefill logic (which correctly stays silent once the field is non-empty).
+- Updated the stale in-page copy that used to tell the user to hit Refresh for this: the "About this
+  page" collapsible now says this view refreshes its reads of every other module automatically on
+  every switch, and that Refresh now correctly returns to whichever tab was active, rather than
+  leaving outdated self-description in place now that the underlying behavior changed.
+
+### 3. Income & Expense card added to Synthesis
+Same read-only-via-localStorage pattern as every existing card (Net worth, Portfolio, Goals, Loans,
+Insurance) — reads `income_expense_data_v1` directly, never writes to it. `computeIncomeExpenseSummary()`
+reproduces Income & Expense's own `computeMonthlyTotals()` math **copied verbatim**, not re-derived
+(see the "Needs your attention" section below for why verbatim-copy is this file's established
+pattern for reusing another module's logic without new cross-IIFE coupling), nested inside a small
+wrapper whose only textual adaptation is `const data = ieData;` so the copied body's own `data.`
+references resolve to this module's own read-only snapshot instead of colliding with Synthesis's own
+unrelated top-level `data` (its own `synthesis_data_v1` storage object — a completely different
+thing). Renders a numbers-first `stat-grid` (Total income / Total expenses / Net surplus-or-deficit /
+Savings rate) under a new "Cash flow" section (between "Net worth & investments" and "Goals"), with
+the same honest empty state (`portfolioHasData`-style guard, "No income/expense data yet... →Add in
+Income & Expense") when `income_expense_data_v1` has never been written at all (distinct from
+"written once, but genuinely zero rows yet," which the copied `computeMonthlyTotals()` already
+handles correctly on its own).
+
+### 4. Consolidated "Needs your attention" digest
+A single new card at the very top of the page (above the existing Overview stat-grid, immediately
+after the page header) that pulls together the honest, rule-based flags already computed by Portfolio
+Signals (`#content_pf` — concentration, tax-timing, price-alerts, allocation-drift) and Income &
+Expense's own Signals (`#content_ie` — computeSignals()), in one attributed list.
+
+**How the reuse is actually done, and why**: `SINGLE_FILE_ARCHITECTURE.md`'s non-negotiables are
+explicit that modules only ever talk through localStorage, never a new direct function call across
+module IIFEs — so there is no live call from Synthesis's IIFE into Portfolio's or Income & Expense's.
+Checked this file's own established precedent for "reuse another module's already-correct logic
+without new coupling" first, per the task's explicit instruction, rather than inventing a new
+pattern: Synthesis already does this for Loans' `amortizationSummary()` (copied verbatim into its own
+IIFE, operating on `loansData` instead of Loans' own closure `data`) and for Net Worth/Portfolio's own
+totals math (`computeNetWorthTotals`/`computePortfolioTotals`, same verbatim-copy-and-adapt pattern).
+Followed that exact established pattern for the four Portfolio signal functions
+(`computeConcentrationSignals`/`computeTaxTimingSignals`/`computePriceAlertSignals`/
+`computeAllocationDriftSignals`) and Income & Expense's `computeSignals()`: every line of actual
+threshold/math logic is copied byte-for-byte from its source module's own IIFE, nested inside a small
+wrapper function (`computePortfolioSignalFlags()`, `computeIncomeExpenseSummary()`) whose only
+textual change from the source is a local `const data = portfolioData;` (or `ieData`) alias, so the
+copied body's own `data.` references resolve to Synthesis's own read-only snapshot of that module's
+storage instead of colliding with Synthesis's own unrelated `data` variable. This is NOT a second,
+parallel reimplementation of the signal logic — it is the source module's own already-reviewed code,
+reused unchanged, the same way `amortizationSummary()` already was. Portfolio's own dependency chain
+(`accountOf`/`toINR`/`computeHoldingMetrics`/`computePortfolio`/`computeConcentration`/
+`holdingPeriodDays`/`LTCG_HOLDING_DAYS`/`hasNumericValue`/`getSignalSettings`/`SIGNAL_DEFAULTS`) is
+copied the same way, nested inside the same wrapper so none of it leaks into Synthesis's own
+top-level scope. Confirmed zero pre-existing name collisions with any of these identifiers inside
+Synthesis's own IIFE before copying (grepped first, not assumed).
+
+The digest's own render function (`renderNeedsAttentionDigest`) builds each flag's user-facing text
+using the **exact same wording** each source module's own Signals card already shows (reusing the
+string templates from `renderConcentrationSignalSection`/`renderTaxTimingSignalSection`/
+`priceAlertFlagsHTML`/`renderAllocationDriftSignalSection` in `#content_pf`, and the `sigFlags`
+mapping in `#content_ie`'s own `render()`) — never a different number or a different rule than its
+source card would independently show for the same data. Each flag carries a small `<span
+class="flag-source">` attribution pill ("Portfolio" / "Income & Expense") so nothing is presented as
+this page's own invented opinion. The same "Rule-based flags only — not financial advice" banner
+framing already established on both source cards is repeated here, reworded to say the flags are
+reused from those cards, not invented. When zero flags are active anywhere, an honest, calm "Nothing
+needs attention right now" message renders (green-tinted `helptext`, same convention Income &
+Expense's own Signals card already uses for its own "no flags" case) — never an empty gap.
+
+New CSS: exactly one new selector, `#content_syn .flag-source` (a 13px uppercase pill, muted
+background/border — the attribution label). Ran the required check before adding it: grepped the
+whole file first, 0 pre-existing uses of `.flag-source` anywhere, so by construction it cannot
+collide with any other module's CSS; also already scoped under the existing `#content_syn` id, the
+same discipline every prior batch's new selectors followed.
+
+### 5. Naming decision: "Synthesis" → "Overview" (display label only)
+The task asked whether "Synthesis" is the clearest name for what this view becomes now that it's the
+real landing/assistant view, versus a plainer, faster-recognized word. Decided: **"Overview"**, for
+the nav label and the in-page `<h2>` only.
+
+**Reasoning**: this app's own established copy convention (per `financial-os-conventions` /
+`financial-os-visual-design`: "match the existing modules' plain, functional voice... nothing
+sells," labels name what the user controls) favors plain, recognizable words over internal/technical
+naming. "Synthesis" is accurate to what the page *does* (synthesizes data from every module) but is
+not a word a non-technical user reaches for when looking for "the whole picture" — it reads as an
+internal/engineering term, the kind of naming this app's conventions already push back against
+elsewhere (module short names like `syn`/`pf`/`ins` are explicitly "never shown to the user" per
+`SINGLE_FILE_ARCHITECTURE.md`). Two candidates were on the table per the task: "Overview" and
+"Financial Assistant." Rejected "Financial Assistant" specifically because that's already this
+file's own brand name (the shell's `<h1>` header) — using it again as a nav-tab label would be
+redundant and confusing ("Financial Assistant → Financial Assistant tab"). "Overview" is a
+plain, widely-recognized word for "the whole-picture/dashboard view" in consumer finance apps
+generally, matches this page's own actual content (whole-picture summary + what-needs-attention),
+and reads correctly to a non-technical user without needing the page's own explanation to parse it.
+
+**Explicitly NOT renamed** (per the task's own scope limit, low-risk/easily-revisited): the internal
+module id stays `syn` (`FA.registerModule({id:'syn', ...})`, `data-nav="syn"`, every
+`FA.showModule('syn')` call site including the five empty-state "Add in..." links elsewhere in the
+file), the storage key stays `synthesis_data_v1`, and no file/directory was renamed or moved. Every
+internal variable/function/comment in this module's own IIFE still says "Synthesis" — only the two
+user-visible strings (the nav button's text, the page's own `<h2>`) changed, plus a few adjacent
+pieces of in-page copy that referred to the page by its old name in the third person (the Insurance-
+adequacy card's income-field helptext, which used to say "Stored separately in Synthesis" — now
+"Stored separately on this Overview page"). The shell header's own module-list subtitle and the
+shared Refresh button's tooltip were updated the same way, for consistency, not because either was
+required to change.
+
+### Verification (real headless Chromium via Playwright — pre-installed browser at
+`/opt/pw-browsers/chromium`, used directly via `executablePath` since the sandboxed build
+environment has no route to Playwright's own browser-download CDN; disposable scripts, not kept in
+the repo)
+
+- **Fresh load, no seeded data, no stored active-tab preference**: lands on `#content_syn`
+  (`display:block`), `.nav-item.active` reads "Overview", `#content_ins` (and every other container)
+  `display:none`, the page's own `<h2>` reads "Overview". 0 console/page errors.
+- **Refresh preserves the active tab**: switched to Portfolio Tracker, clicked the shared "↻
+  Refresh" button (a real `location.reload()`, confirmed via `page.waitForLoadState('load')`),
+  confirmed `.nav-item.active` still reads "Portfolio Tracker" and `#content_pf` is still the visible
+  container after the reload — not reset to Insurance (the pre-fix behavior) or to Overview (the new
+  default, which would be the wrong fallback for an in-tab reload). Also tested the defensive
+  fallback directly: seeded `sessionStorage['fa_active_module_v1']` with a bogus, nonexistent module
+  id before load — confirmed the shell falls back to Overview rather than crashing or showing a blank
+  screen.
+- **Staleness fix, reproduced live, the exact scenario the task required**: added a goal named with a
+  unique marker string via Goals' own real "+ Add a goal" button and `#g_name` field, confirmed it
+  persisted to `goals_data_v1`, then clicked straight to the Overview nav item **without reloading**
+  — the marker appeared in Overview's Goals card immediately. Separately confirmed the adjacent
+  "don't accidentally wipe a user's own value" case: typed a real annual-income figure into Overview's
+  own Insurance-adequacy income field, switched away and back through three different tabs (each
+  switch firing `onShow` → `refreshModuleData()` → `render()`), confirmed the typed value was neither
+  reset nor silently overwritten by the prefill logic, and that it stayed correctly persisted in
+  `synthesis_data_v1`.
+- **Needs-your-attention digest, both required scenarios**:
+  - Seeded a concentrated Portfolio holding (one stock at ~95% of tracked value, over the default 20%
+    line) and an Income & Expense month where spending exceeded income (₹50,000 spent vs. ₹10,000
+    earned) simultaneously — confirmed **both** flags appear in the digest, each correctly attributed
+    (`<span class="flag-source">Portfolio</span>` / `<span class="flag-source">Income &
+    Expense</span>`), with wording and numbers hand-cross-checked **character-for-character** against
+    each module's own independent Signals card (Portfolio: "BIGCO is 94.7% of your tracked portfolio
+    value (over the 20% line)..." — identical in both places; Income & Expense: "Spending exceeded
+    income this month: ₹50,000 spent vs. ₹10,000 earned — a ₹40,000 shortfall." — identical in both
+    places).
+  - Confirmed the **zero-flags state** with genuinely clean, unseeded data: renders "Nothing needs
+    attention right now — no rule-based flag is currently active in Portfolio Signals or Income &
+    Expense." in green, not a crash or an empty gap. 0 console/page errors in both scenarios.
+- **Full 8-module regression + no-bleed + DOM id audit**: seeded all 8 modules' storage keys
+  simultaneously with distinct fixture markers (reusing this file's own established per-marker
+  convention from the previous batch), clicked through all 8 nav items (`syn→ins→ln→gl→nw→pf→itr→ie→syn`)
+  — **0 console/page errors**. DOM id audit: **171 total ids, 171 unique, 0 duplicates**. Bleed
+  check across every non-Synthesis module pair: 0 bleed found (each module's own container contains
+  only its own marker). Confirmed Overview (the read-only aggregator) correctly surfaces markers from
+  modules whose cards show entity-level detail (e.g. a concentrated holding's own symbol, surfaced via
+  the Needs-your-attention digest) while correctly NOT surfacing markers from modules whose cards only
+  ever show aggregated totals, never individual entity names (Insurance, Net Worth, Income & Expense's
+  own summary card) — consistent with, not a regression from, every prior batch's documented
+  aggregation behavior.
+- **Mobile (375×812) and both themes**: full DOM text-node sweep (skipping hidden/`display:none`
+  ancestors) on `#content_syn` with realistic seeded data (a concentration flag + an overspending
+  flag active, so the digest has real content to measure) — **minimum font size 13px** in all 4
+  combinations (2 widths × 2 themes), **0 text under 13px**, **0 horizontal overflow**
+  (`document.documentElement.scrollWidth` never exceeded `window.innerWidth`) in any combination.
+  Screenshotted the full Overview page in both themes at 1280px and in light theme at 375px for
+  visual review — the digest's attribution pills, hairline borders, gold/rust/green accents, serif
+  headings/mono body, and the seal mark all read correctly; the digest sits immediately after the
+  header, before any other card, confirming the "numbers/what-matters before explanation" placement
+  the task required.
+
+### Known gap (unchanged from the previous entry, restated for this wrap-up point)
+Whether/when `financial-assistant/index.html` becomes the real, shipped replacement for the 7
+separate module pages plus the root `index.html` — and what happens to those files at that point —
+is still not decided by any session. This batch was explicitly the last planned merge batch per
+`SINGLE_FILE_ARCHITECTURE.md`'s migration order; per this task's own scope, `INDEX.md` and
+`MASTER_ROADMAP.md` have now been updated to reflect that this file exists and what state it's in,
+but the launch/cutover decision itself remains open, flagged for the user to make explicitly rather
+than inferred from "the build and its review are done."
+
+### Design invariants (unchanged, reconfirmed)
+Same as every prior batch: zero external dependencies, fully offline, nothing leaves the browser,
+shared `itrgenie_theme` key, own data key never touched by another module. The two shell-level
+additions this batch makes (`onShow` callback, `fa_active_module_v1` sessionStorage key) are both
+shell-owned, not module data — `onShow` is exactly as thin as the pre-existing `mount` callback (a
+registered function the shell invokes, never a way for the shell or one module to reach into
+another's variables), and `fa_active_module_v1` is a UI preference, never confused with any module's
+own `<mod>_data_v1` storage key. Synthesis/Overview's own read-only guarantee is unchanged and
+re-verified: it still never writes to Net Worth, Goals, Portfolio, Debt & Loan, Insurance Tracker, or
+(new, this batch) Income & Expense's data — only to its own `synthesis_data_v1` key.
+
+Files touched this update: `/home/user/Financial-OS/financial-assistant/index.html` (edited — shell
+registry gained `onShow` + `fa_active_module_v1`; Synthesis's own IIFE gained `refreshModuleData()`,
+the Income & Expense card, the Needs-your-attention digest, and the "Overview" display-label changes),
+this file, `/home/user/Financial-OS/INDEX.md` (status table updated), `/home/user/Financial-OS/MASTER_ROADMAP.md`
+(status log entry added; pillar table's Cash flow/Debt/Insurance rows updated to reflect modules that
+already existed but were shown as gaps). No existing standalone module file (`insurance/index.html`,
+`loans/index.html`, `goals/index.html`, `networth/index.html`, `synthesis/index.html`,
+`portfolio/index.html`, `itrgenie/index.html`) was touched.
+
+## Review (2026-12-07, `financial-os-reviewer`) — one real bug found and fixed before commit
+Independent review confirmed the digest's verbatim-copy fidelity against Portfolio Signals and
+Income & Expense Signals is exact (line-by-line diff + live character-for-character comparison
+against each source module's own card, same data) and the staleness-fix mechanism itself
+(`onShow` re-reading all six source modules) works correctly. But it found a real, reachable bug
+the build's own verification didn't test: `refreshModuleData()` bundled the one-time-convenience
+prefills (annualIncome from Insurance, fi.monthlyInvestment from Goals, fi.monthlyExpenses from an
+Emergency Fund goal) together with the "re-read other modules fresh" logic, and once `onShow` made
+the whole function re-run on every ordinary tab switch (not just once at page load, as before this
+batch), the prefills' own `data.xxx===''` emptiness guard — which can't distinguish "never
+touched" from "user just deliberately cleared this field" — started silently REVERTING a user's
+own intentional edit back to the prefilled value every time they switched away from Overview and
+back. Reproduced live by review: clear the income field → switch tabs → switch back → field
+silently repopulates with the old Insurance figure, with no indication the user's clear was undone.
+
+Fixed by splitting `refreshModuleData()` into two functions: the re-read-every-module-fresh logic
+(unchanged, still runs on every `onShow` — this is the real staleness fix and review confirmed it
+already worked correctly) and a new `runOneTimePrefills()` gated behind a single `prefillsDone`
+boolean, called once at load and never again — restoring the exact "once per page load" behavior
+this logic had before `onShow` existed. `onShow`'s own callback (`refreshModuleData(); render();`)
+was already correctly calling only the re-read function, not the prefill pass, so no change was
+needed there.
+
+Re-verified live against the review's exact repro: prefilled `annualIncome` to 700000 from seeded
+Insurance data, cleared it via the real `#syn_income` input, switched to Insurance and back to
+Overview without reloading — `synthesis_data_v1.annualIncome` and the displayed input both stayed
+empty, confirming the user's deliberate clear is now respected across tab switches. Full 8-module
+regression re-run after the fix: 0 console errors.
+
+Files touched: `/home/user/Financial-OS/financial-assistant/index.html`.

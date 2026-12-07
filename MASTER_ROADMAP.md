@@ -14,9 +14,9 @@ A full personal financial system covers 8 pillars. Mapping yours against them:
 | Goals | Goals module | Live, manual entry + file upload
 | Business compliance | GST/e-way bill tool | Built elsewhere |
 | Net worth | Net Worth Dashboard | Live, manual entry — Portfolio Tracker now exports a feed for it (JSON + paste-ready lines), not yet auto-imported |
-| Cash flow / budgeting | — | Gap |
-| Debt & loans | — | Gap |
-| Insurance | — | Gap |
+| Cash flow / budgeting | Income & Expense | Live (inside `financial-assistant/index.html` only — no standalone page), built 2026-12-06: recurring income/expense budget + bank-statement paste auto-detect (adapted from Debt & Loan's own classifier) + honest rule-based signals |
+| Debt & loans | Debt & Loan Tracker | Live, see `/loans/` |
+| Insurance | Insurance Tracker | Live, see `/insurance/` |
 | Estate planning / document vault | — | Gap (Jagoinvestor Master Document spreadsheet exists in Drive — candidate to digitize) |
 | Retirement / pension | — | Gap (seafarer PF/pension has specific rules) |
 | Operations (non-financial but yours) | Maritime noon-report platform | Built, separate track |
@@ -132,6 +132,59 @@ A full personal financial system covers 8 pillars. Mapping yours against them:
   reading `target=0` on the Synthesis Goals card; `networth/index.html`'s Liabilities card now
   actually persists the optional `OutstandingAsOf` paste column onto the row (previously parsed
   then discarded) and shows it as a small "as of" note.
+- 2026-12-06 to 2026-12-07: **single-file Financial Assistant merge, now wired in** (see
+  `SINGLE_FILE_ARCHITECTURE.md` for the binding spec and `financial-assistant/PROGRESS.md` for the
+  full build/verification history of every batch). Decided 2026-12-06 (user): merge the 7 separate
+  module pages (`itrgenie/`, `portfolio/`, `networth/`, `goals/`, `loans/`, `insurance/`,
+  `synthesis/`) into one literal HTML file, `financial-assistant/index.html`, under a shared shell
+  (`window.FA` — module registry, nav, single theme/export/import chrome) rather than 7 standalone
+  pages plus a root landing page. Built across 4 batches, each independently reviewed before the
+  next started: batch 1 proved the mechanism on the smallest two modules (Insurance + Loans); batch
+  2 scaled to Goals/Net Worth/Synthesis; batch 3 added the largest two (Portfolio, ITRGenie);
+  batch 4 added an 8th, genuinely new module — **Income & Expense** (`income_expense_data_v1`),
+  built directly inside the shell (no standalone twin) to close the "ordinary monthly cash flow"
+  gap this roadmap's pillar table above had marked as a gap for the "Cash flow / budgeting" pillar.
+  Every module kept its own unchanged storage key and data shape; modules still only ever talk to
+  each other through localStorage (never a new cross-module JS coupling) — see
+  `SINGLE_FILE_ARCHITECTURE.md`'s non-negotiables.
+  **2026-12-07 (this entry, the wrap-up batch): Synthesis made the default landing view, renamed
+  "Overview" for display purposes, and turned into a real front door, not just another tab.**
+  Per the user's own framing of what this app should be ("a financial assistant... all the
+  investment and income has to be monitored"), the shell previously landed on Insurance Tracker (a
+  hardcoded default) with no single place showing "the whole picture and what needs attention" —
+  this batch closes that gap: (1) fixed the shell's hardcoded `FA.showModule('ins')` default to
+  Synthesis (internal id unchanged, `syn`), and fixed the previously-documented bug where clicking
+  the shared "↻ Refresh" button reset the active tab back to Insurance (now persists the active
+  module id to `sessionStorage` on every switch and restores it after a reload, falling back to
+  Synthesis only for a genuinely fresh tab/session); (2) fixed Synthesis's own documented staleness
+  problem — it read every other module's localStorage once, at page load, which was fine as a
+  standalone page (loading the page WAS the refresh) but became real friction as the shell's default
+  landing view people return to repeatedly — added an `onShow` callback to `FA.registerModule()`
+  (a sibling to the existing `mount` callback), invoked by `FA.showModule()` every time a module
+  becomes active, not just once; Synthesis's own module-level reads of every other module's data
+  became a `refreshModuleData()` function re-run on every `onShow`, verified live (edit Goals,
+  switch to the Overview tab without reloading, the edit shows up); (3) added an Income & Expense
+  card to Synthesis, same read-only-via-localStorage pattern as every other card; (4) added a
+  consolidated "Needs your attention" digest at the top of Synthesis, combining Portfolio Signals'
+  (concentration/tax-timing/price-alerts/allocation-drift) and Income & Expense's own
+  already-reviewed rule-based flags into one attributed list — each source module's own compute
+  function is copied verbatim (not re-derived) into Synthesis's own IIFE scope, same established
+  "modules only talk through localStorage, copy don't call across IIFEs" pattern this file's own
+  `amortizationSummary()` already used for Loans; a genuinely clean "nothing needs attention right
+  now" state renders when no flag is active anywhere, not an empty gap. Display label "Synthesis"
+  →"Overview" for the nav/page-heading text only (plain, recognizable word over internal jargon, per
+  this app's own copy convention) — the internal id (`syn`), storage key (`synthesis_data_v1`), and
+  file structure are explicitly unchanged; see `financial-assistant/PROGRESS.md`'s 2026-12-07 entry
+  for the full naming reasoning and verification detail (Playwright: fresh-load default, Refresh-
+  preserves-tab, live staleness fix, combined Portfolio+Income&Expense flag seeding with exact
+  wording/number cross-checks against each module's own Signals card, clean-data empty state, full
+  8-module regression + DOM id audit + no-bleed check, mobile/both-theme sweep).
+  **Still not decided by any session**: whether/when this file becomes the real, shipped
+  replacement for the 7-separate-pages-plus-root-index architecture (vs. staying a parallel,
+  reviewed build), and what happens to the 7 standalone module files and the root `index.html` at
+  that point — flagged again here since this was the last planned merge batch per
+  `SINGLE_FILE_ARCHITECTURE.md`'s migration order, but the launch decision itself is a separate,
+  deliberate call for the user to make, not inferred from "the build is done."
 
 ## How to run a session against this roadmap
 1. Say "check the Financial-OS repo" — Claude reads this file directly from

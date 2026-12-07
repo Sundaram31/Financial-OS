@@ -231,6 +231,12 @@
   #content_syn .breakdown-bar{ display:flex; height:26px; border-radius:4px; overflow:hidden; margin:12px 0; border:1px solid var(--line); }
   #content_syn .legend .dot{ width:9px; height:9px; border-radius:2px; flex-shrink:0; }
   #content_syn .tag{ margin-left:6px; white-space:nowrap; }
+  /* New, 2026-12-07 (Needs-your-attention digest) -- brand new class, scoped under the existing
+     #content_syn id per this file's own CSS-collision discipline; grepped the whole file first,
+     0 pre-existing uses of ".flag-source" anywhere, so this cannot collide with any other module's
+     CSS by construction. 13px floor (not the smaller badge size a generic "pill" might default to)
+     to stay at this app's own mobile-readable-text minimum. */
+  #content_syn .flag-source{ display:inline-block; font-size:13px; font-weight:700; letter-spacing:0.3px; text-transform:uppercase; padding:2px 8px; border-radius:10px; background:var(--panel-2); border:1px solid var(--line); color:var(--muted); margin-right:8px; }
 
   /* ===== Portfolio + ITRGenie collisions, found the same way (required scripted property-level
      diff, not a manual read -- see financial-assistant/PROGRESS.md's 2026-12-06 Portfolio/ITRGenie
@@ -425,7 +431,7 @@
       <div class="seal">FA</div>
       <div>
         <h1>Financial Assistant</h1>
-        <div class="sub">Financial OS · single-file proof of concept — Insurance, Loans, Goals, Net Worth, Synthesis, Portfolio, ITRGenie, Income &amp; Expense</div>
+        <div class="sub">Financial OS · single-file merge — Overview, Insurance, Loans, Goals, Net Worth, Portfolio, ITRGenie, Income &amp; Expense</div>
       </div>
     </div>
     <div class="topbar-actions">
@@ -434,30 +440,38 @@
       <button class="btn small ghost" id="exportBtn">Export</button>
       <button class="btn small ghost" id="importBtn">Import</button>
       <input type="file" id="importFile" accept="application/json" style="display:none">
-      <!-- Shared, shell-owned -- Synthesis's own standalone page is the only one of the five that
-           had a Refresh button (forces a full reload so its own read-once-at-load copies of every
-           other module's localStorage data are re-read fresh). Lifted here rather than left inside
-           Synthesis's own IIFE since a full page reload isn't a per-module action to dispatch --
-           it reloads the whole shell regardless of which tab is active, so it's wired once, exactly
-           like the theme toggle. See financial-assistant/PROGRESS.md. -->
-      <button class="btn small ghost" id="refreshBtn" title="Full page reload — also re-reads every module's data fresh for Synthesis">↻ Refresh</button>
+      <!-- Shared, shell-owned -- Synthesis's (now displayed as "Overview", 2026-12-07 -- see
+           PROGRESS.md "Naming decision"; internal id/storage key/file structure unchanged) own
+           standalone page is the only one of the five that had a Refresh button (forces a full
+           reload). Lifted here rather than left inside that module's own IIFE since a full page
+           reload isn't a per-module action to dispatch -- it reloads the whole shell regardless of
+           which tab is active, so it's wired once, exactly like the theme toggle. Overview's own
+           staleness problem (reading every other module's data once at load, not continuously) is
+           now fixed live via the registry's onShow mechanism (2026-12-07, see below) -- this button
+           no longer needs to be used for that specific purpose, but is kept as a general full-reload
+           escape hatch. See financial-assistant/PROGRESS.md. -->
+      <button class="btn small ghost" id="refreshBtn" title="Full page reload — returns to the tab you were on">↻ Refresh</button>
     </div>
   </header>
   <nav class="nav-rail">
+    <button class="nav-item" data-nav="syn">Overview</button>
     <button class="nav-item" data-nav="ins">Insurance Tracker</button>
     <button class="nav-item" data-nav="ln">Debt &amp; Loan Tracker</button>
     <button class="nav-item" data-nav="gl">Goals</button>
     <button class="nav-item" data-nav="nw">Net Worth Dashboard</button>
-    <button class="nav-item" data-nav="syn">Synthesis</button>
     <button class="nav-item" data-nav="pf">Portfolio Tracker</button>
     <button class="nav-item" data-nav="itr">ITRGenie</button>
     <button class="nav-item" data-nav="ie">Income &amp; Expense</button>
   </nav>
-  <div id="content_ins"></div>
+  <!-- Overview (Synthesis, internal id "syn" -- see PROGRESS.md "Naming decision") is the default
+       landing view (2026-12-07) -- the only container with no inline display:none, so even before
+       FA.showModule() runs it's what's visible. Every other container (including Insurance, the
+       PREVIOUS hardcoded default) is explicitly hidden here. -->
+  <div id="content_syn"></div>
+  <div id="content_ins" style="display:none"></div>
   <div id="content_ln" style="display:none"></div>
   <div id="content_gl" style="display:none"></div>
   <div id="content_nw" style="display:none"></div>
-  <div id="content_syn" style="display:none"></div>
   <div id="content_pf" style="display:none"></div>
   <!-- ITRGenie is a different shape of module than the other six -- it has its own internal
        rail-nav + main-content layout (see financial-assistant/PROGRESS.md), not a single scrolling
@@ -485,6 +499,12 @@
 
 <script>
 // ===== Shell: module registry + single nav/content-switch mechanism =====
+// Shell-owned UI preference, NOT a module data key -- never confused with any module's own
+// `<mod>_data_v1` storage. sessionStorage (not localStorage) on purpose: a brand-new tab/session
+// should still land on the real default (Overview, see FA_ACTIVE_KEY usage at the bottom of this
+// file), but a Refresh (location.reload()) within the SAME tab should return to wherever the user
+// actually was -- see "Refresh preserves tab" fix, 2026-12-07.
+const FA_ACTIVE_KEY = 'fa_active_module_v1';
 window.FA = (function(){
   const modules = {};
   let activeId = null;
@@ -495,6 +515,7 @@ window.FA = (function(){
   function showModule(id){
     if(!modules[id]) return;
     activeId = id;
+    try{ sessionStorage.setItem(FA_ACTIVE_KEY, id); }catch(e){}
     // Lazy-mount (2026-12-06, Portfolio+ITRGenie batch): a module that registered a `mount`
     // callback (Portfolio, ITRGenie -- see each module's own IIFE) hasn't built its DOM yet; the
     // first 5 migrated modules never set `mount` at all and were already fully built eagerly at
@@ -506,14 +527,25 @@ window.FA = (function(){
       activeMod._mounted = true;
       activeMod.mount();
     }
+    // onShow (2026-12-07, added for Overview's staleness fix): unlike `mount` (runs ONCE, the
+    // first time a module is shown), `onShow` -- if a module registers one -- runs every single
+    // time that module becomes active, including the first time. This is how a module whose own
+    // top-level reads of OTHER modules' localStorage keys would otherwise go stale (read once at
+    // page load, never again) can re-read them fresh on every visit, without the user needing to
+    // hit the shell's full-page Refresh button. Intentionally thin, same spirit as `mount`: the
+    // shell just invokes a callback the module registered, never reaches into the module's own
+    // variables/functions itself -- no new cross-module coupling, modules still only ever talk to
+    // each other through localStorage (see SINGLE_FILE_ARCHITECTURE.md's non-negotiables).
+    if(activeMod && typeof activeMod.onShow === 'function') activeMod.onShow();
     Object.keys(modules).forEach(function(mid){
       const el = document.getElementById(modules[mid].containerId);
       if(el) el.style.display = (mid === id) ? '' : 'none';
       const navBtn = document.querySelector('[data-nav="' + mid + '"]');
       if(navBtn) navBtn.classList.toggle('active', mid === id);
     });
-    // Synthesis (and any future read-only module) never registers an exportFn/importFn -- it has
-    // no export/import buttons on its own standalone page either. Rather than leave the shell's
+    // Overview (internal id "syn" -- the former "Synthesis", see PROGRESS.md "Naming decision";
+    // and any future read-only module) never registers an exportFn/importFn -- it has no
+    // export/import buttons on its own standalone page either. Rather than leave the shell's
     // shared Export/Import buttons silently do nothing when clicked while such a module is active
     // (the original per-module registerModule() guard already prevents a crash, but a visibly
     // disabled button is a more honest signal than a dead click), grey them out whenever the
@@ -2537,44 +2569,82 @@ function readModuleData(key){
   try{ const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; }
   catch(e){ return null; }
 }
-const nwData = readModuleData('networth_data_v1');
-const goalsData = readModuleData('goals_data_v1');
-const portfolioData = readModuleData('portfolio_data_v1');
-const loansData = readModuleData('loans_data_v1');
-const insuranceData = readModuleData('insurance_data_v1');
+// `let`, not `const` (2026-12-07, staleness fix) -- these used to be read exactly once, when this
+// IIFE first ran at page load. Now reassigned by refreshModuleData() below, which the shell's
+// onShow mechanism (see FA.showModule() / window.FA above) calls every time this module (now the
+// default landing view, displayed as "Overview") becomes active -- not just once. Every function
+// below that reads these (renderNetWorthCard, renderGoalsCard, computeNeedsAttentionFlags, etc.)
+// already reads them as closure variables, so reassigning them here is picked up automatically,
+// with zero change needed to any of those functions.
+let nwData = readModuleData('networth_data_v1');
+let goalsData = readModuleData('goals_data_v1');
+let portfolioData = readModuleData('portfolio_data_v1');
+let loansData = readModuleData('loans_data_v1');
+let insuranceData = readModuleData('insurance_data_v1');
+// Income & Expense (2026-12-07, this update) -- same read-only pattern as the five above.
+let ieData = readModuleData('income_expense_data_v1');
 
-// One-time convenience: if this module has never had an income figure entered, but Insurance
-// Tracker already has one (real user-entered data, not a guess), prefill from it -- still saved
-// into Synthesis's OWN key, still fully editable, never read again once this module has its own
-// value. Never touches insurance_data_v1.
 let incomeWasPrefilled = false;
-if((data.annualIncome===''||data.annualIncome===undefined||data.annualIncome===null) && insuranceData && insuranceData.annualIncome){
-  data.annualIncome = insuranceData.annualIncome;
-  incomeWasPrefilled = true;
-  saveData();
-}
+let goalsMonthlyTotal = 0;
+let efGoalForFI = null;
 
 // Same one-time-convenience-prefill pattern for the two FI inputs that have a plausible source
 // elsewhere in the app: monthly investment (sum of Goals' own planned monthlyContribution values)
 // and monthly expenses (an Emergency-fund goal's own efMonthlyExpenses, if one was ever entered --
 // see MASTER_ROADMAP.md's Life Confidence pillar item 2 for why this is a SUGGESTED default only,
 // not treated as a verified "total spend" figure). Both stay fully editable afterward, and a
-// "use this" link in the card lets the user re-pull the live figure later if it's changed --
-// findEFGoalWithExpenses() is declared further down but hoisted, same as other functions here.
+// "use this" link in the card lets the user re-pull the live figure later if it's changed.
 function findEFGoalWithExpenses(){
   if(!goalsHasData(goalsData)) return null;
   return goalsData.goals.find(g=>g.category==='Emergency fund' && (+g.efMonthlyExpenses||0)>0) || null;
 }
-const goalsMonthlyTotal = goalsHasData(goalsData) ? goalsData.goals.reduce((s,g)=>s+(+g.monthlyContribution||0),0) : 0;
-const efGoalForFI = findEFGoalWithExpenses();
-if((data.fi.monthlyInvestment===''||data.fi.monthlyInvestment===undefined||data.fi.monthlyInvestment===null) && goalsMonthlyTotal>0){
-  data.fi.monthlyInvestment = goalsMonthlyTotal;
-  saveData();
+
+// Re-reads every other module's data fresh -- this part MUST run every time this module is shown
+// (that's the actual staleness fix), called once below and again on every onShow.
+function refreshModuleData(){
+  nwData = readModuleData('networth_data_v1');
+  goalsData = readModuleData('goals_data_v1');
+  portfolioData = readModuleData('portfolio_data_v1');
+  loansData = readModuleData('loans_data_v1');
+  insuranceData = readModuleData('insurance_data_v1');
+  ieData = readModuleData('income_expense_data_v1');
+  goalsMonthlyTotal = goalsHasData(goalsData) ? goalsData.goals.reduce((s,g)=>s+(+g.monthlyContribution||0),0) : 0;
+  efGoalForFI = findEFGoalWithExpenses();
 }
-if((data.fi.monthlyExpenses===''||data.fi.monthlyExpenses===undefined||data.fi.monthlyExpenses===null) && efGoalForFI){
-  data.fi.monthlyExpenses = +efGoalForFI.efMonthlyExpenses;
-  saveData();
+
+// Deliberately SEPARATE from refreshModuleData() and run at most once per page load, not on every
+// onShow -- found by review, 2026-12-07: a `data.xxx===''` emptiness guard can't tell "never
+// touched" apart from "user just cleared this field on purpose." When this prefill logic ran once
+// at page load (the only time this code used to execute at all), that ambiguity was a rare,
+// mostly-theoretical edge case; once onShow made it re-run on every ordinary tab switch, clearing
+// a prefilled field and then switching tabs and back would silently revert the user's own
+// deliberate edit back to the prefilled value -- a real, reachable "confidently wrong number" bug,
+// not a theoretical one. Gating the whole pass behind a single run-once flag restores the original,
+// safe "once per page load" behavior while still letting refreshModuleData() itself re-run freely.
+let prefillsDone = false;
+function runOneTimePrefills(){
+  if(prefillsDone) return;
+  prefillsDone = true;
+  // One-time convenience: if this module has never had an income figure entered, but Insurance
+  // Tracker already has one (real user-entered data, not a guess), prefill from it -- still saved
+  // into this module's OWN key, still fully editable, never read again once this module has its
+  // own value. Never touches insurance_data_v1.
+  if((data.annualIncome===''||data.annualIncome===undefined||data.annualIncome===null) && insuranceData && insuranceData.annualIncome){
+    data.annualIncome = insuranceData.annualIncome;
+    incomeWasPrefilled = true;
+    saveData();
+  }
+  if((data.fi.monthlyInvestment===''||data.fi.monthlyInvestment===undefined||data.fi.monthlyInvestment===null) && goalsMonthlyTotal>0){
+    data.fi.monthlyInvestment = goalsMonthlyTotal;
+    saveData();
+  }
+  if((data.fi.monthlyExpenses===''||data.fi.monthlyExpenses===undefined||data.fi.monthlyExpenses===null) && efGoalForFI){
+    data.fi.monthlyExpenses = +efGoalForFI.efMonthlyExpenses;
+    saveData();
+  }
 }
+refreshModuleData();
+runOneTimePrefills();
 
 // ---------- formatting helpers ----------
 function fmtINR(v){ return (v===null||v===undefined||isNaN(v)) ? '—' : '₹' + Math.round(v).toLocaleString('en-IN'); }
@@ -3103,8 +3173,8 @@ function renderInsuranceCard(container){
     verdictTag = multiple>=10 ? `<span class="tag green">Adequate</span>` : `<span class="tag rust">Below 10x floor</span>`;
   }
   const incomeHint = incomeWasPrefilled
-    ? `Pulled from your Insurance Tracker entry — edit here if it's changed. Stored separately in Synthesis, not shared back.`
-    : `Used only to check cover adequacy on this page — stored in Synthesis's own data, separate from Insurance Tracker's own copy of this field.`;
+    ? `Pulled from your Insurance Tracker entry — edit here if it's changed. Stored separately on this Overview page, not shared back.`
+    : `Used only to check cover adequacy on this page — stored in this page's own data, separate from Insurance Tracker's own copy of this field.`;
   card.innerHTML = `
     <h3>Insurance adequacy</h3>
     <div class="card-sub">From Insurance Tracker</div>
@@ -3641,6 +3711,330 @@ function renderOverview(container){
 }
 
 // ============================================================
+// CASH FLOW -- reads income_expense_data_v1 ({incomeSources, expenseCategories, transactions})
+// ============================================================
+// Same math as #content_ie's own computeMonthlyTotals() -- copied verbatim (not re-derived) below,
+// inside a small nested scope so its own local `data` means THIS module's read-only `ieData`
+// snapshot, never this IIFE's own `data` (Synthesis's own storage object -- a different thing).
+// `null` (not a zeroed object) is returned when Income & Expense has never been opened at all
+// (ieData itself is null) -- distinct from "opened, but genuinely nothing entered yet" (ieData
+// exists with empty arrays), which computeMonthlyTotals()/computeSignals() already handle
+// correctly on their own (see Income & Expense's own module for how/why).
+function computeIncomeExpenseSummary(){
+  const data = ieData;
+  if(!data || !Array.isArray(data.incomeSources) || !Array.isArray(data.expenseCategories) || !Array.isArray(data.transactions)) return null;
+
+  // ---- verbatim from Income & Expense's own IIFE (#content_ie), see its computeMonthlyTotals() ----
+  function computeMonthlyTotals(){
+    const recurringIncome = data.incomeSources.reduce((s,x)=>s+(+x.amount||0),0);
+    const recurringExpense = data.expenseCategories.reduce((s,x)=>s+(+x.amount||0),0);
+    const now = new Date();
+    const curY = now.getFullYear(), curM = now.getMonth()+1;
+    const thisMonthTxns = data.transactions.filter(t=>t.dateISO && +t.dateISO.slice(0,4)===curY && +t.dateISO.slice(5,7)===curM);
+    const txnIncome = thisMonthTxns.filter(t=>t.type==='income').reduce((s,t)=>s+(+t.amount||0),0);
+    const txnExpense = thisMonthTxns.filter(t=>t.type==='expense').reduce((s,t)=>s+(+t.amount||0),0);
+    const uncategorizedExpense = thisMonthTxns.filter(t=>t.type==='expense' && !t.categoryId).reduce((s,t)=>s+(+t.amount||0),0);
+    const totalIncome = recurringIncome + txnIncome;
+    const totalExpense = recurringExpense + txnExpense;
+    const net = totalIncome - totalExpense;
+    return {
+      recurringIncome, recurringExpense, txnIncome, txnExpense, totalIncome, totalExpense, net,
+      savingsRate: totalIncome>0 ? (net/totalIncome*100) : null,
+      uncategorizedExpense, thisMonthTxnCount: thisMonthTxns.length
+    };
+  }
+  // ---- verbatim from Income & Expense's own IIFE, see its computeSignals() ----
+  function computeSignals(){
+    const t = computeMonthlyTotals();
+    const flags = [];
+    if(t.totalIncome===0 && t.totalExpense===0){
+      flags.push({level:'gold', text:'No income or expenses recorded yet — add a recurring income source/expense category below, or paste a bank statement, to see your monthly picture.'});
+      return flags;
+    }
+    if(t.totalIncome===0){
+      flags.push({level:'gold', text:'No income recorded yet this month — add a recurring income source below, or check that a salary/credit line was actually detected from your pasted statement.'});
+    }
+    if(t.totalIncome>0 && t.totalExpense > t.totalIncome){
+      flags.push({level:'rust', text:`Spending exceeded income this month: ₹${t.totalExpense.toLocaleString('en-IN',{maximumFractionDigits:0})} spent vs. ₹${t.totalIncome.toLocaleString('en-IN',{maximumFractionDigits:0})} earned — a ₹${(t.totalExpense-t.totalIncome).toLocaleString('en-IN',{maximumFractionDigits:0})} shortfall.`});
+    }
+    if(t.totalExpense>0){
+      const pct = t.uncategorizedExpense/t.totalExpense*100;
+      if(pct>=15){
+        flags.push({level:'gold', text:`Uncategorized spending is ${pct.toFixed(0)}% of this month's total (₹${t.uncategorizedExpense.toLocaleString('en-IN',{maximumFractionDigits:0})}) — add a matching expense category below so pasted transactions can be classified, or assign one manually in the transaction log.`});
+      }
+    }
+    return flags;
+  }
+
+  return { totals: computeMonthlyTotals(), signals: computeSignals() };
+}
+
+function renderIncomeExpenseCard(container){
+  const card = document.createElement('div');
+  card.className = 'card';
+  const summary = computeIncomeExpenseSummary();
+  if(!summary){
+    card.innerHTML = `<h3>Cash flow this month</h3>
+      <div class="empty-state">
+        <p>No income/expense data yet — set up recurring income and expenses (or paste a bank statement) to see this month's picture here.</p>
+        <a class="btn small" href="javascript:void(0)" onclick="FA.showModule('ie')">Add in Income &amp; Expense →</a>
+      </div>`;
+    container.appendChild(card);
+    return;
+  }
+  const t = summary.totals;
+  const netColor = t.net>=0 ? 'var(--green)' : 'var(--rust)';
+  card.innerHTML = `
+    <h3>Cash flow this month</h3>
+    <div class="card-sub">From Income &amp; Expense</div>
+    <div class="stat-grid">
+      <div class="stat-tile"><div class="stat-label">Total income</div><div class="stat-value">${fmtINR(t.totalIncome)}</div></div>
+      <div class="stat-tile"><div class="stat-label">Total expenses</div><div class="stat-value">${fmtINR(t.totalExpense)}</div></div>
+      <div class="stat-tile accent"><div class="stat-label">${t.net>=0 ? 'Net surplus' : 'Net deficit'}</div><div class="stat-value" style="color:${netColor};">${fmtINR(Math.abs(t.net))}</div></div>
+      <div class="stat-tile"><div class="stat-label">Savings rate</div><div class="stat-value">${t.savingsRate===null ? '—' : t.savingsRate.toFixed(1)+'%'}</div></div>
+    </div>
+  `;
+  container.appendChild(card);
+}
+
+// ============================================================
+// NEEDS YOUR ATTENTION -- a single consolidated digest of the honest, rule-based flags that
+// already exist and were already independently reviewed elsewhere in this app: Portfolio
+// Signals (#content_pf -- concentration, tax-timing, price-alerts, allocation-drift) and Income &
+// Expense's own Signals (#content_ie). Per SINGLE_FILE_ARCHITECTURE.md's "modules only talk
+// through localStorage, never a new cross-module JS coupling" rule, there is no live function call
+// from this IIFE into Portfolio's or Income & Expense's own IIFE (that would be exactly the new
+// coupling the architecture doc forbids) -- instead, each source module's own already-reviewed
+// compute function is copied VERBATIM below (same established pattern this file already uses for
+// Loans' amortizationSummary() above: copy the function, don't re-derive the math), nested inside
+// a small wrapper function whose only textual adaptation is a local `const data = <snapshot>;`
+// alias so the copied body's own references to `data` resolve to THIS module's own read-only
+// localStorage snapshot instead of colliding with this IIFE's unrelated top-level `data` (Synthesis's
+// own storage object). This is NOT a second, parallel reimplementation of the signal logic --
+// every line of actual threshold/math logic below is byte-identical to its source module's own
+// version; only the renders differ (see below), because the whole point of this digest is one
+// unified list instead of four/five separate cards.
+function computePortfolioSignalFlags(){
+  const data = portfolioData;
+  if(!portfolioHasData(data)) return { concentration:{flags:[],pct:20}, taxTiming:{flags:[]}, priceAlerts:{flags:[]}, allocationDrift:{flags:[]} };
+
+  // ---- verbatim dependency chain from Portfolio's own IIFE (#content_pf) ----
+  function accountOf(brokerId){
+    return (data.accounts||[]).find(a=>a.id===brokerId) || {id:brokerId, name:brokerId, country:'IN', currency:'INR'};
+  }
+  function toINR(amount, currency){
+    if(currency==='INR') return amount;
+    const rate = parseFloat(data.fx && data.fx.usdInr);
+    if(!rate || rate<=0) return null;
+    return amount*rate;
+  }
+  function computeHoldingMetrics(h){
+    const acc = accountOf(h.broker);
+    const currency = acc.currency;
+    const qty = +h.qty || 0;
+    const hasBuyPrice = h.buyPrice !== '' && h.buyPrice !== null && h.buyPrice !== undefined && !isNaN(+h.buyPrice);
+    const buyPrice = hasBuyPrice ? +h.buyPrice : null;
+    const hasCurrentPrice = h.currentPrice !== '' && h.currentPrice !== null && h.currentPrice !== undefined && !isNaN(+h.currentPrice);
+    const currentPrice = hasCurrentPrice ? +h.currentPrice : (buyPrice !== null ? buyPrice : 0);
+    const costBasis = hasBuyPrice ? qty * buyPrice : null;
+    const currentValue = qty * currentPrice;
+    const gainAbs = hasBuyPrice ? currentValue - costBasis : null;
+    const gainPct = hasBuyPrice ? (costBasis > 0 ? (gainAbs / costBasis * 100) : 0) : null;
+    return { currency, accountName: acc.name, qty, buyPrice, hasBuyPrice, currentPrice, costBasis, currentValue, gainAbs, gainPct, isStale: !hasCurrentPrice };
+  }
+  function computePortfolio(){
+    let totalValueINR = 0, costForGainINR = 0, valueForGainINR = 0, unconvertedCount = 0, unknownCostCount = 0;
+    const byBroker = {}; const byAssetType = {};
+    data.holdings.forEach(h=>{
+      const m = computeHoldingMetrics(h);
+      if(!byBroker[h.broker]) byBroker[h.broker] = { name: m.accountName, currency: m.currency, valueNative:0, costNativePriced:0, valueNativePriced:0, unpricedCount:0, count:0 };
+      const b = byBroker[h.broker];
+      b.valueNative += m.currentValue;
+      b.count++;
+      if(m.hasBuyPrice){ b.costNativePriced += m.costBasis; b.valueNativePriced += m.currentValue; }
+      else { b.unpricedCount++; }
+      const valINR = toINR(m.currentValue, m.currency);
+      if(valINR===null){ unconvertedCount++; return; }
+      totalValueINR += valINR;
+      byAssetType[h.assetType || 'Other'] = (byAssetType[h.assetType || 'Other'] || 0) + valINR;
+      if(m.hasBuyPrice){
+        const costINR = toINR(m.costBasis, m.currency);
+        if(costINR!==null){ costForGainINR += costINR; valueForGainINR += valINR; }
+      } else { unknownCostCount++; }
+    });
+    const gainINR = valueForGainINR - costForGainINR;
+    const gainPct = costForGainINR > 0 ? (gainINR / costForGainINR * 100) : 0;
+    return { totalCostINR: costForGainINR, totalValueINR, gainINR, gainPct, byBroker, byAssetType, unconvertedCount, unknownCostCount };
+  }
+  function computeConcentration(){
+    let unconvertedCount = 0;
+    const priced = data.holdings.map(h=>{
+      const m = computeHoldingMetrics(h);
+      const valueINR = toINR(m.currentValue, m.currency);
+      if(valueINR===null) unconvertedCount++;
+      return { h, m, valueINR };
+    }).filter(x=>x.valueINR!==null && x.valueINR>0);
+    const totalINR = priced.reduce((s,x)=>s+x.valueINR, 0);
+    const sorted = [...priced].sort((a,b)=>b.valueINR-a.valueINR);
+    const top2 = sorted.slice(0,2);
+    const top2SumINR = top2.reduce((s,x)=>s+x.valueINR, 0);
+    const top2Pct = totalINR>0 ? (top2SumINR/totalINR*100) : 0;
+    const stockCount = data.holdings.filter(h=>{
+      const t = (h.assetType || '').trim().toLowerCase();
+      return t === 'stock' || t === 'equity';
+    }).length;
+    return { priced, totalINR, top2, top2Pct, stockCount, unconvertedCount };
+  }
+  function holdingPeriodDays(d1, d2){
+    const a = new Date(d1), b = new Date(d2);
+    return Math.round((b - a) / (1000 * 60 * 60 * 24));
+  }
+  const LTCG_HOLDING_DAYS = 365;
+  function hasNumericValue(v){ return v!=='' && v!==null && v!==undefined && !isNaN(+v); }
+  const SIGNAL_DEFAULTS = { concentrationPct: 20, taxWindowDays: 30, allocationDriftPct: 10 };
+  function getSignalSettings(){ return Object.assign({}, SIGNAL_DEFAULTS, data.signalSettings || {}); }
+
+  // ---- the four signal functions themselves, byte-for-byte from Portfolio's own IIFE ----
+  function computeConcentrationSignals(){
+    const c = computeConcentration();
+    const pct = getSignalSettings().concentrationPct;
+    if(c.totalINR<=0) return { flags: [], unconvertedCount: c.unconvertedCount, pct };
+    const flags = c.priced
+      .map(x=>({ h:x.h, pctOfTotal: x.valueINR / c.totalINR * 100 }))
+      .filter(x=>x.pctOfTotal > pct)
+      .sort((a,b)=>b.pctOfTotal-a.pctOfTotal);
+    return { flags, unconvertedCount: c.unconvertedCount, pct };
+  }
+  function computeTaxTimingSignals(){
+    const windowDays = getSignalSettings().taxWindowDays;
+    const todayISO = new Date().toISOString().slice(0,10);
+    const flags = [];
+    data.holdings.forEach(h=>{
+      if(!h.buyDate) return;
+      const m = computeHoldingMetrics(h);
+      if(!m.hasBuyPrice || m.gainAbs===null || m.gainAbs<=0) return;
+      const daysHeld = holdingPeriodDays(h.buyDate, todayISO);
+      if(daysHeld > LTCG_HOLDING_DAYS) return;
+      const daysUntilLT = (LTCG_HOLDING_DAYS + 1) - daysHeld;
+      if(daysUntilLT > windowDays) return;
+      const crossDateISO = new Date(new Date(h.buyDate).getTime() + (LTCG_HOLDING_DAYS+1)*86400000).toISOString().slice(0,10);
+      flags.push({ h, m, daysHeld, daysUntilLT, crossDateISO });
+    });
+    flags.sort((a,b)=>a.daysUntilLT-b.daysUntilLT);
+    return { flags, windowDays };
+  }
+  function computePriceAlertSignals(){
+    const flags = [];
+    data.holdings.forEach(h=>{
+      const m = computeHoldingMetrics(h);
+      if(m.isStale) return;
+      const hasStop = hasNumericValue(h.stopLoss);
+      const hasTarget = hasNumericValue(h.targetPrice);
+      if(hasStop && m.currentPrice <= +h.stopLoss) flags.push({ h, m, kind:'stoploss', level:+h.stopLoss });
+      if(hasTarget && m.currentPrice >= +h.targetPrice) flags.push({ h, m, kind:'target', level:+h.targetPrice });
+    });
+    return { flags };
+  }
+  function computeAllocationDriftSignals(){
+    const p = computePortfolio();
+    const targets = data.allocationTargets || {};
+    const driftPct = getSignalSettings().allocationDriftPct;
+    const totalINR = p.totalValueINR;
+    const flags = [];
+    if(totalINR<=0) return { flags, totalINR };
+    const types = new Set([...Object.keys(p.byAssetType), ...Object.keys(targets)]);
+    types.forEach(t=>{
+      const targetPct = targets[t];
+      if(!hasNumericValue(targetPct)) return;
+      const actualINR = p.byAssetType[t] || 0;
+      const actualPct = actualINR/totalINR*100;
+      const diffPct = actualPct - (+targetPct);
+      if(Math.abs(diffPct) <= driftPct) return;
+      const targetINR = (+targetPct)/100*totalINR;
+      const deltaINR = targetINR - actualINR;
+      flags.push({ assetType:t, actualPct, targetPct:+targetPct, diffPct, actualINR, targetINR, deltaINR });
+    });
+    flags.sort((a,b)=>Math.abs(b.diffPct)-Math.abs(a.diffPct));
+    return { flags, totalINR };
+  }
+
+  return {
+    concentration: computeConcentrationSignals(),
+    taxTiming: computeTaxTimingSignals(),
+    priceAlerts: computePriceAlertSignals(),
+    allocationDrift: computeAllocationDriftSignals()
+  };
+}
+
+// Same formatMoney() as Portfolio's own IIFE (INR/USD symbol + locale), needed to reproduce its
+// price-alert/allocation-drift flag wording exactly -- copied verbatim, not re-derived.
+function formatMoneySyn(amount, currency){
+  if(amount===null || amount===undefined || isNaN(amount)) return '—';
+  const symbol = currency==='USD' ? '$' : '₹';
+  const locale = currency==='USD' ? 'en-US' : 'en-IN';
+  return symbol + amount.toLocaleString(locale, {maximumFractionDigits:2});
+}
+
+// Builds the unified, attributed flag list -- same wording each source module's OWN Signals card
+// already shows (see renderConcentrationSignalSection/renderTaxTimingSignalSection/
+// priceAlertFlagsHTML/renderAllocationDriftSignalSection in #content_pf, and the sigFlags mapping
+// in #content_ie's own render()), just re-laid-out into one flat, attributed list instead of
+// four/five separate cards -- never a different number or a different rule than its source card
+// would show for the same data.
+function computeNeedsAttentionFlags(){
+  const flags = [];
+  const pf = computePortfolioSignalFlags();
+  pf.concentration.flags.forEach(f=>{
+    flags.push({ source:'Portfolio', level:'warn', html:`<strong>${f.h.symbol}</strong> is <strong>${f.pctOfTotal.toFixed(1)}%</strong> of your tracked portfolio value (over the ${pf.concentration.pct}% line) — consider reducing; this is a concentration flag based on your current weights, not a prediction of what it will do next.` });
+  });
+  pf.taxTiming.flags.forEach(f=>{
+    const dateStr = new Date(f.crossDateISO+'T00:00:00').toLocaleDateString('en-IN', {day:'numeric', month:'short', year:'numeric'});
+    flags.push({ source:'Portfolio', level:'plain', html:`<strong>${f.h.symbol}</strong> — held ${f.daysHeld} days, crosses into long-term (Sec 112A) on <strong>${dateStr}</strong> (${f.daysUntilLT} day${f.daysUntilLT===1?'':'s'} away). Selling before ${dateStr} is still short-term (Sec 111A, flat 20% on the gain); selling on or after ${dateStr} gets long-term treatment (Sec 112A, 12.5%, pooled ₹1,25,000/FY exemption) instead.` });
+  });
+  pf.priceAlerts.flags.forEach(f=>{
+    if(f.kind==='stoploss'){
+      flags.push({ source:'Portfolio', level:'warn', html:`<strong>${f.h.symbol}</strong> is at ${formatMoneySyn(f.m.currentPrice, f.m.currency)} — crossed your stop-loss of ${formatMoneySyn(f.level, f.m.currency)}. You said exit below this.` });
+    } else {
+      flags.push({ source:'Portfolio', level:'plain', html:`<strong>${f.h.symbol}</strong> is at ${formatMoneySyn(f.m.currentPrice, f.m.currency)} — crossed your target of ${formatMoneySyn(f.level, f.m.currency)}. You said consider taking profit above this.` });
+    }
+  });
+  pf.allocationDrift.flags.forEach(f=>{
+    const direction = f.diffPct>0 ? 'over' : 'under';
+    const action = f.deltaINR<0 ? `sell about ${formatMoneySyn(Math.abs(f.deltaINR),'INR')} of` : `buy about ${formatMoneySyn(Math.abs(f.deltaINR),'INR')} more`;
+    flags.push({ source:'Portfolio', level:'plain', html:`<strong>${f.assetType}</strong> is <strong>${f.actualPct.toFixed(1)}%</strong> of your tracked portfolio vs. your target of <strong>${f.targetPct}%</strong> — ${direction}-allocated by ${Math.abs(f.diffPct).toFixed(1)} points. At today's total portfolio value, that's roughly: ${action} ${f.assetType} to land back on target.` });
+  });
+  const ieSummary = computeIncomeExpenseSummary();
+  if(ieSummary){
+    ieSummary.signals.forEach(f=>{
+      flags.push({ source:'Income & Expense', level: f.level==='rust' ? 'warn' : 'plain', html: f.text });
+    });
+  }
+  return flags;
+}
+
+function renderNeedsAttentionDigest(container){
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `
+    <h3>Needs your attention</h3>
+    <div class="notice">
+      <strong>Rule-based flags only — not financial advice.</strong> Every flag below is plain
+      arithmetic already computed by Portfolio Tracker's own Signals card or Income &amp;
+      Expense's own Signals card — shown here exactly as each of those cards shows it, never a new
+      opinion invented by this page. A flag never fires when the numbers it needs are missing —
+      it's honestly skipped, never guessed or defaulted.
+    </div>
+  `;
+  const flags = computeNeedsAttentionFlags();
+  if(flags.length===0){
+    card.innerHTML += `<div class="helptext" style="margin-top:8px; color:var(--green);">Nothing needs attention right now — no rule-based flag is currently active in Portfolio Signals or Income &amp; Expense.</div>`;
+  } else {
+    card.innerHTML += flags.map(f=>`<div class="notice${f.level==='warn'?' warn':''}" style="margin-top:8px;"><span class="flag-source">${f.source}</span>${f.html}</div>`).join('');
+  }
+  container.appendChild(card);
+}
+
+// ============================================================
 // PAGE ASSEMBLY
 // ============================================================
 function render(){
@@ -3651,10 +4045,12 @@ function render(){
   header.className = 'panel-header';
   header.innerHTML = `
     <div class="eyebrow">Financial OS · reads every module's own data, changes none of it</div>
-    <h2>Synthesis</h2>
-    <p class="desc">The whole picture in one place — net worth, goals, portfolio, debt, and insurance, pulled live from each module you've already filled in.</p>
+    <h2>Overview</h2>
+    <p class="desc">The whole picture in one place — net worth, goals, portfolio, cash flow, debt, and insurance, pulled live from each module you've already filled in, plus what actually needs your attention right now.</p>
   `;
   content.appendChild(header);
+
+  renderNeedsAttentionDigest(content);
 
   renderOverview(content);
 
@@ -3672,6 +4068,10 @@ function render(){
   renderConcentrationCard(content);
   renderPortfolioCard(content);
 
+  const tCF = document.createElement('div'); tCF.className='section-title'; tCF.textContent='Cash flow';
+  content.appendChild(tCF);
+  renderIncomeExpenseCard(content);
+
   const t2 = document.createElement('div'); t2.className='section-title'; t2.textContent='Goals';
   content.appendChild(t2);
   renderGoalsCard(content);
@@ -3686,15 +4086,15 @@ function render(){
   details.innerHTML = `
     <summary>About this page <span class="summary-hint">— scope, and what's deliberately not here yet</span></summary>
     <div class="details-body">
-      <p>This is a read-only view. It never writes to Net Worth, Goals, Portfolio, Debt &amp; Loan, or Insurance Tracker's data — it only reads what's already there (same-origin localStorage, since every module deploys under the same site). The exceptions are Synthesis's own owned pieces of data: the annual income figure (Insurance adequacy card), the Financial independence inputs, and the Income-shock stress test inputs.</p>
-      <p>Built as a first pass at the "annual financial health report card" from the roadmap's Life Confidence pillar: net worth + trend, per-goal progress, portfolio performance, debt picture, and insurance adequacy — the parts genuinely computable from data that already exists in this app. The Financial independence card (pillar item 2) and the Income-shock stress test (pillar item 3) were added later, each its own combined projection across multiple modules' data.</p>
+      <p>This is a read-only view. It never writes to Net Worth, Goals, Portfolio, Debt &amp; Loan, Insurance Tracker, or Income &amp; Expense's data — it only reads what's already there (same-origin localStorage, since every module deploys under the same site). The exceptions are this page's own owned pieces of data: the annual income figure (Insurance adequacy card), the Financial independence inputs, and the Income-shock stress test inputs.</p>
+      <p>Built as a first pass at the "annual financial health report card" from the roadmap's Life Confidence pillar: net worth + trend, per-goal progress, portfolio performance, cash flow, debt picture, and insurance adequacy — the parts genuinely computable from data that already exists in this app. The Financial independence card (pillar item 2) and the Income-shock stress test (pillar item 3) were added later, each its own combined projection across multiple modules' data. The "Needs your attention" digest at the top (2026-12-07) consolidates Portfolio Signals' and Income &amp; Expense's own already-reviewed rule-based flags into one list — it never invents a new rule of its own.</p>
       <p>Deliberately left out, still:</p>
       <ul>
         <li>What-if fund-switch / capital gains tax modeling — needs Portfolio's sold-position (realized gains) tracking joined with ITRGenie's tax logic; Portfolio has the sold-lot data now (2026-08-10) but this page hasn't been extended to surface it.</li>
         <li>Legally-reducible tax synthesis across Portfolio + ITRGenie — same blocker as above.</li>
         <li>Retirement corpus projection, family resilience/estate planning, and the other later Life Confidence items — not this pass's scope.</li>
       </ul>
-      <p>Refresh this page after adding data elsewhere, or use the ↻ Refresh button, if a section looks out of date — it reads localStorage once when the page loads, not continuously.</p>
+      <p>This view now refreshes its reads of every other module's data automatically every time you switch to it (2026-12-07 fix) — you no longer need the ↻ Refresh button just to see a change you made elsewhere. (Refresh still does a full page reload, and now correctly returns you to whichever tab you were on.)</p>
     </div>
   `;
   content.appendChild(details);
@@ -3708,10 +4108,17 @@ function applyTheme(theme){
   document.getElementById('themeToggleBtn').textContent = theme==='light' ? '● Dark mode' : '☀ Light mode';
   try{ localStorage.setItem(THEME_KEY, theme); }catch(e){}
 }
+// label changed from 'Synthesis' to 'Overview' for the nav/display text only (2026-12-07, see
+// PROGRESS.md "Naming decision") -- internal id, storage key, and every function/variable name in
+// this IIFE deliberately stay "syn"/"Synthesis"-named, per this task's own explicit scope.
+// onShow (new, 2026-12-07): re-reads every other module's data fresh, then re-renders, every
+// single time this module becomes the active tab -- fixes the documented staleness gap (this
+// module used to read every other module's localStorage key exactly once, at page load).
 FA.registerModule({
   id: 'syn',
-  label: 'Synthesis',
-  containerId: 'content_syn'
+  label: 'Overview',
+  containerId: 'content_syn',
+  onShow: function(){ refreshModuleData(); render(); }
 });
 })();
 </script>
@@ -14111,10 +14518,15 @@ FA.registerModule({
   document.querySelectorAll('.nav-item').forEach(btn=>{
     btn.onclick = ()=> FA.showModule(btn.dataset.nav);
   });
-  // All five modules already rendered into their own containers above; just sync the nav's
-  // active-state styling, visibility, and Export/Import button availability to the
-  // first-registered module (Insurance).
-  FA.showModule('ins');
+  // Default landing view is Overview (internal id "syn", displayed label "Overview" -- see
+  // PROGRESS.md "Naming decision"), per the 2026-12-07 decision to make the whole-picture view
+  // the real front door instead of the previous hardcoded "Insurance Tracker" default. Refresh
+  // (location.reload(), wired above) must NOT reset the user back to Insurance either -- every
+  // FA.showModule() call persists the active module id to sessionStorage (see FA_ACTIVE_KEY
+  // above), so a fresh tab/session (no stored value yet) falls back to 'syn', while a reload
+  // within the same tab restores exactly whichever tab was active before the reload.
+  const rememberedModule = (()=>{ try{ return sessionStorage.getItem(FA_ACTIVE_KEY); }catch(e){ return null; } })();
+  FA.showModule((rememberedModule && FA.modules[rememberedModule]) ? rememberedModule : 'syn');
 })();
 </script>
 </body>
