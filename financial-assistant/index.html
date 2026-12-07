@@ -304,6 +304,17 @@
      align-items:stretch cross-axis algorithm, which has no such content-based minimum --
      reproducing that exact parent/child relationship here (not inventing a new layout) fixes it. */
   #content_itr{ display:flex; flex-direction:column; flex:1; min-height:0; }
+  /* Income & Expense (new 8th module, built directly in this shell -- no standalone page to
+     match sizing against, so this just reuses the same 900px/26px-32px shape as Insurance/
+     Loans/Goals/Net Worth above, the plain-single-column modules it most resembles). Its own
+     paste-staging/transaction-log tables render a <select> inside table.day-table cells (Type/
+     Category) -- no other module does this, so table.day-table's existing input-styling rules
+     (Net Worth's, above) don't cover it; this is a new, #content_ie-scoped selector, confirmed
+     via the required scripted property-level diff (see financial-assistant/PROGRESS.md) to
+     collide with nothing in the other 7 modules' <style> blocks -- 0 shared selector strings,
+     0 property-level collisions. */
+  #content_ie{ flex:1; overflow-y:auto; padding:26px 32px; max-width:900px; margin:0 auto; width:100%; }
+  #content_ie table.day-table select{ width:100%; background:var(--bg); border:1px solid var(--line); color:var(--text); padding:5px 7px; border-radius:4px; font-family:var(--mono); font-size:13.5px; }
   @media (max-width:760px){
     .nav-rail{ padding:14px 18px 0; }
     #content_ins, #content_ln, #content_gl, #content_nw{ padding:18px; }
@@ -380,6 +391,12 @@
     #content_itr nav.rail .rail-item{ border-left:none; border-bottom:2px solid transparent; white-space:nowrap; }
     #content_itr nav.rail .rail-item.active{ border-left:none; border-bottom:2px solid var(--gold); }
     #content_itr main.content{ padding:18px; }
+
+    /* Income & Expense's own mobile overrides -- same iOS-Safari-zoom dodge Net Worth/Synthesis
+       already use (16px floor on real form inputs, including the new table.day-table select). */
+    #content_ie{ padding:18px; }
+    #content_ie .field input, #content_ie .field select{ font-size:16px; padding:9px 10px; }
+    #content_ie table.day-table select{ font-size:16px; }
   }
 </style>
 <!-- Vendored SheetJS (xlsx.core.min.js), self-hosted under this module's own lib/ folder
@@ -408,7 +425,7 @@
       <div class="seal">FA</div>
       <div>
         <h1>Financial Assistant</h1>
-        <div class="sub">Financial OS · single-file proof of concept — Insurance, Loans, Goals, Net Worth, Synthesis, Portfolio, ITRGenie</div>
+        <div class="sub">Financial OS · single-file proof of concept — Insurance, Loans, Goals, Net Worth, Synthesis, Portfolio, ITRGenie, Income &amp; Expense</div>
       </div>
     </div>
     <div class="topbar-actions">
@@ -434,6 +451,7 @@
     <button class="nav-item" data-nav="syn">Synthesis</button>
     <button class="nav-item" data-nav="pf">Portfolio Tracker</button>
     <button class="nav-item" data-nav="itr">ITRGenie</button>
+    <button class="nav-item" data-nav="ie">Income &amp; Expense</button>
   </nav>
   <div id="content_ins"></div>
   <div id="content_ln" style="display:none"></div>
@@ -458,6 +476,11 @@
       <main class="content" id="itr_content"></main>
     </div>
   </div>
+  <!-- Income & Expense -- the new 8th module, built directly inside this shell per
+       SINGLE_FILE_ARCHITECTURE.md's migration order item 4 ("built directly inside the shell,
+       not migrated" -- there is no standalone income-expense/index.html twin). Own container,
+       lazy-mounted like Portfolio/ITRGenie -- see its own IIFE below for why. -->
+  <div id="content_ie" style="display:none"></div>
 </div>
 
 <script>
@@ -13381,6 +13404,674 @@ FA.registerModule({
     renderRail();
     renderContent();
   }
+});
+})();
+</script>
+
+<!-- ===== Income & Expense -- the new 8th module, built directly inside this shell per
+     SINGLE_FILE_ARCHITECTURE.md's migration order item 4 ("New Income & Expense module --
+     built directly inside the shell, not migrated"). There is no standalone twin file; this
+     IIFE is the only place this module's logic lives. Own storage key
+     (income_expense_data_v1), own container (#content_ie), registered with FA.registerModule()
+     exactly like every other module. See financial-assistant/PROGRESS.md for the full build
+     notes, the CSS/collision-diff results, and verification detail. -->
+<script>
+(function(){
+const STORAGE_KEY = 'income_expense_data_v1';
+function loadData(){
+  try{ const raw = localStorage.getItem(STORAGE_KEY); return raw ? JSON.parse(raw) : {incomeSources:[], expenseCategories:[], transactions:[]}; }
+  catch(e){ return {incomeSources:[], expenseCategories:[], transactions:[]}; }
+}
+let data = loadData();
+data.incomeSources = data.incomeSources || [];
+data.expenseCategories = data.expenseCategories || [];
+data.transactions = data.transactions || [];
+function saveData(){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }catch(e){} }
+function newId(){ return 'ie_' + Date.now() + '_' + Math.floor(Math.random()*1000); }
+function escapeRegExp(s){ return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+// Transient paste-staging state -- deliberately NOT persisted to localStorage (lost on reload,
+// same as any unsaved form data elsewhere in this app). These are detected-but-not-yet-
+// confirmed rows; nothing the user hasn't explicitly clicked "Add" on should look like
+// committed data. One flat array/list, not keyed per-loan like Debt & Loan Tracker's
+// loanImportFeedbackMsg, since this module has exactly one paste box, not one per item.
+let pasteStaging = [];   // [{id, date, dateISO, description, amount, type, category}]
+let pasteSkipped = [];   // [{line, reason}] -- ambiguous lines, shown, never committed
+let pasteFeedback = '';
+let transactionLogOpen = false;
+
+// ---------- Date parsing -- same 3 statement-date formats Debt & Loan Tracker's own classifier
+// already validates against real statements (DD/MM/YYYY-with-any-separator, YYYY-MM-DD, and
+// "01-Jan-2026"/"01 January 2026" month-name style -- see its l_import_btn handler's dateRe).
+// Loans itself never needs to know WHICH number is day vs month (it only stores/sorts the raw
+// matched string); this module needs the real month/year to decide "is this transaction in the
+// current month" for the summary below, so the numeric all-digits case is parsed assuming
+// DD/MM/YYYY -- matching Loans' own stated format list ("Dates in DD/MM/YYYY... all work"),
+// not a new convention invented here. ----------
+const IE_MONTHS = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+const dateRe = /(\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4}|\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|\d{1,2}[-\/ ](?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[-\/ ]\d{2,4})/i;
+function parseDateParts(raw){
+  if(!raw) return null;
+  let m;
+  if(m = raw.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/)) return { y:+m[1], mo:+m[2], d:+m[3] };
+  if(m = raw.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})$/)){
+    let y = +m[3]; if(y<100) y += (y<70 ? 2000 : 1900);
+    return { y, mo:+m[2], d:+m[1] }; // DD/MM/YYYY -- see comment above
+  }
+  if(m = raw.match(/^(\d{1,2})[-\/ ](jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[-\/ ](\d{2,4})$/i)){
+    let y = +m[3]; if(y<100) y += (y<70 ? 2000 : 1900);
+    return { y, mo:IE_MONTHS[m[2].toLowerCase()], d:+m[1] };
+  }
+  return null;
+}
+function toISODate(parts){
+  if(!parts) return null;
+  return parts.y + '-' + String(parts.mo).padStart(2,'0') + '-' + String(parts.d).padStart(2,'0');
+}
+
+// ---------- Classification -- adapted directly from Debt & Loan Tracker's own validated,
+// description-based bank-statement classifier (classifyLoanTxn/stripLikelyBalance, this same
+// file's Loans module), not invented fresh. Same signal shape proven there: explicit keyword
+// text in the description, or an explicit CR/DR marker token -- ambiguous cases return null and
+// get honestly skipped, never guessed. Loans only needs a narrow EMI/prepayment yes-or-no; this
+// needs a broader income/expense split across ordinary statement language, so the keyword list
+// is wider, but the underlying approach (and the balance-column/date-digit exclusion safety
+// work below) is reused, not reinvented. ----------
+function classifyIncomeExpense(desc){
+  const d = (desc || '').toUpperCase();
+  if(/\bSALARY\b|\bSTIPEND\b|\bPAYROLL\b/.test(d)) return 'income';
+  if(/CREDIT INTEREST|INTEREST CREDIT|\bINT\.?\s*CR\b|\bINT\.?\s*PAID\b/.test(d)) return 'income';
+  if(/\bDIVIDEND\b/.test(d)) return 'income';
+  if(/\bREFUND\b|\bREVERSAL\b|\bCASHBACK\b/.test(d)) return 'income';
+  if(/\bRENT RECEIVED\b|\bRENTAL INCOME\b/.test(d)) return 'income';
+  if(/\bEMI\b|\bECS\b|\bNACH\b|\bLOAN\b.*\bDEBIT\b/.test(d)) return 'expense';
+  if(/\bATM\b.*\bWDL\b|\bATM-WDL\b|\bCASH WITHDRAWAL\b/.test(d)) return 'expense';
+  // Explicit CR/DR marker token -- same kind of signal Loans' own stripLikelyBalance() already
+  // relies on (a marker appearing as its own word, not embedded in a longer word). Only trusted
+  // when it appears ALONE (CR without DR anywhere else on the line, or vice versa) -- a line
+  // carrying both markers (e.g. a "<amount> DR <balance> CR" shape) is exactly the kind of case
+  // Loans' own fix history already treats as genuinely ambiguous rather than guessed at (see
+  // stripLikelyBalance's own comment on why a position-only signal was tried and reverted), so
+  // it falls through to the broader keyword check below instead of being resolved here.
+  const hasCR = /\bCR\b|\bCREDIT(ED)?\b/.test(d);
+  const hasDR = /\bDR\b|\bDEBIT(ED)?\b/.test(d);
+  if(hasCR && !hasDR) return 'income';
+  if(hasDR && !hasCR) return 'expense';
+  if(/\bUPI\b|\bPOS\b|\bBILL\s?PAY\b/.test(d)) return 'expense';
+  return null; // genuinely ambiguous -- no keyword, no unambiguous marker -- honest skip, never guessed
+}
+
+// Best-effort expense-category guess -- ALWAYS an editable suggestion the user confirms on the
+// staging table below, never a silent auto-file. Matches ONLY against categories the user has
+// already defined (never invents a new category): first a direct word-match of the
+// description against an existing category's own label, then a small built-in merchant-name
+// hint table (SWIGGY/ZOMATO -> "Food", UBER/OLA -> "Transport", etc.) that only resolves to a
+// real suggestion if the user happens to already have a category with that exact name. If
+// neither matches, returns null -- the staging/transaction UI renders that as the explicit
+// "Uncategorized" option, never a guessed label.
+const MERCHANT_HINTS = [
+  { re:/SWIGGY|ZOMATO|EATSURE|DOMINOS|FOODPANDA/i, label:'Food' },
+  { re:/\bUBER\b|\bOLA\b|RAPIDO|IRCTC|PETROL|\bFUEL\b/i, label:'Transport' },
+  { re:/AMAZON|FLIPKART|MYNTRA|AJIO/i, label:'Shopping' },
+  { re:/NETFLIX|HOTSTAR|SPOTIFY|PRIME ?VIDEO|BOOKMYSHOW/i, label:'Entertainment' },
+  { re:/ELECTRICITY|BESCOM|BSES|WATER ?BILL|BROADBAND|\bJIO\b|AIRTEL|VODAFONE|RECHARGE/i, label:'Utilities' },
+  { re:/\bRENT\b/i, label:'Housing' },
+  { re:/BIGBASKET|\bDMART\b|BLINKIT|ZEPTO|GROFERS|GROCER/i, label:'Groceries' },
+  { re:/HOSPITAL|PHARMACY|CLINIC|APOLLO|MEDPLUS|MEDICAL/i, label:'Health' },
+];
+function guessCategory(desc){
+  // Returns the category's stable id, never its label -- a transaction must reference a category
+  // by id so a later rename/delete of that category can never silently desync the stored
+  // reference from what's displayed (found by review, 2026-12-07: matching by label meant
+  // renaming a category left every transaction pointing at a now-nonexistent label, which the
+  // <select> silently rendered as "Uncategorized" while the stored value stayed the stale label
+  // -- so the uncategorized-spending signal undercounted real uncategorized spending, a
+  // confidently-wrong number this app exists to avoid).
+  for(const c of data.expenseCategories){
+    const label = (c.label||'').trim();
+    if(label.length<3) continue;
+    if(new RegExp('\\b'+escapeRegExp(label)+'\\b','i').test(desc)) return c.id;
+  }
+  for(const hint of MERCHANT_HINTS){
+    if(hint.re.test(desc)){
+      const match = data.expenseCategories.find(c=>(c.label||'').trim().toLowerCase()===hint.label.toLowerCase());
+      if(match) return match.id;
+    }
+  }
+  return null; // Uncategorized -- never guessed
+}
+
+// Detects and strips a likely running-balance numeric token BEFORE the amount-candidate scan
+// runs -- copy-adapted verbatim from Debt & Loan Tracker's own stripLikelyBalance() (added there
+// 2026-08-13 after a real misread: a balance column being recorded as the transaction amount).
+// Same two trusted signals (an explicit "Bal"/"Balance" label immediately before the figure, or
+// an "<amount> DR/CR <balance>" shape with a marker directly between two numbers), same decision
+// to leave anything else genuinely ambiguous rather than guess at it from position alone.
+function stripLikelyBalance(line, amtRe){
+  const matches = [...line.matchAll(amtRe)];
+  if(matches.length < 2) return { line, ambiguous:false };
+  const balLabelRe = /\b(?:clos(?:ing)?\s+|avl\.?\s*|available\s+)?bal(?:ance)?\b[:\-\s]{0,8}$/i;
+  for(const m of matches){
+    const before = line.slice(Math.max(0, m.index-28), m.index);
+    if(balLabelRe.test(before)){
+      return { line: line.slice(0,m.index) + ' ' + line.slice(m.index + m[0].length), ambiguous:false };
+    }
+  }
+  for(let i=0; i<matches.length-1; i++){
+    const between = line.slice(matches[i].index + matches[i][0].length, matches[i+1].index);
+    if(/^\s*(dr|cr)\.?\s*$/i.test(between)){
+      if(!/\.\d{2}$/.test(matches[i][0])) continue; // not amount-shaped -- likely a reference/cheque number, don't trust position alone
+      const bal = matches[i+1];
+      return { line: line.slice(0,bal.index) + ' ' + line.slice(bal.index + bal[0].length), ambiguous:false };
+    }
+  }
+  return { line, ambiguous:true };
+}
+
+// ---------- Scan a pasted/uploaded statement into staged (not-yet-committed) rows ----------
+function scanStatement(raw){
+  pasteStaging = [];
+  pasteSkipped = [];
+  const amtRe = /([\d,]+\.\d{2}|\b[\d,]{4,}\b)/g;
+  raw.split('\n').forEach(rawLine=>{
+    const line = rawLine.trim();
+    if(!line) return;
+    const dateMatch = line.match(dateRe);
+    if(!dateMatch) return; // no date at all -- not a transaction row, same silent-skip Loans uses for non-matching lines
+    const dateParts = parseDateParts(dateMatch[1]);
+    if(!dateParts){ pasteSkipped.push({line, reason:'A date-shaped token was found but could not be parsed into day/month/year.'}); return; }
+    // Date-digit-exclusion (Loans, 2026-08-11): scan for amounts only with the matched date
+    // substring removed first, so a year like "2025" can never be misread as an amount.
+    const lineWithoutDate = line.replace(dateMatch[0], ' ');
+    const balanceCheck = stripLikelyBalance(lineWithoutDate, amtRe);
+    // stripLikelyBalance's own "ambiguous:true" means it found 2+ numeric candidates but neither
+    // of ITS two signals (a "Bal/Balance" label, or a DR/CR marker sitting directly between two
+    // numbers) could confidently identify one as a balance column -- that's deliberately strict
+    // for Loans' own narrow use (see its own comment on why a position-only fallback was tried
+    // and reverted), but it is NOT, by itself, proof that the REMAINING candidates are
+    // undecidable here: a reference/cheque/account number sitting next to the real amount with
+    // no balance-shaped marker at all (e.g. "UPI/SWIGGY/4356789/ORDER 450.00 DR") also produces
+    // 2 candidates with neither of stripLikelyBalance's signals present, but is NOT genuinely
+    // ambiguous -- it just needs a different, already-proven distinguishing signal (below) to
+    // resolve. So: only treat stripLikelyBalance's own resolved line (balance actually found and
+    // stripped) as the candidate text; when it reports ambiguous, fall back to the ORIGINAL
+    // (date-excluded) line and let the decimal-preference check immediately below make the call
+    // instead of skipping pre-emptively.
+    const candidateLine = balanceCheck.ambiguous ? lineWithoutDate : balanceCheck.line;
+    const allMatches = [...candidateLine.matchAll(amtRe)];
+    if(allMatches.length===0){ pasteSkipped.push({line, reason:'No amount found on this line.'}); return; }
+    // A reference/cheque/account number left on the line (e.g. "...REF 1234567890 450.00") also
+    // matches the bare [\d,]{4,} half of amtRe, so more than one candidate can legitimately
+    // remain even after the date/balance exclusion above. Reusing the exact distinguishing
+    // signal Loans' own 2026-08-13 fix already established -- a real transaction amount is
+    // reliably paise-formatted (".00"), a reference/cheque number never is -- prefer a single
+    // decimal-formatted candidate when exactly one exists. If that's still not decisive (zero or
+    // 2+ decimal-formatted candidates), this is genuinely ambiguous and gets skipped rather than
+    // resolved by Math.min()/Math.max() guessing, since (unlike Loans' EMI/prepayment case)
+    // there's no size-based prior for which of several candidates is the real income/expense
+    // amount here.
+    const decimalMatches = allMatches.filter(m=>/\.\d{2}$/.test(m[1]));
+    let amountMatch = null;
+    if(decimalMatches.length===1) amountMatch = decimalMatches[0];
+    else if(allMatches.length===1) amountMatch = allMatches[0];
+    if(!amountMatch){ pasteSkipped.push({line, reason:'More than one plausible amount on this line (after excluding the date/balance) -- could not confidently pick which is the transaction amount.'}); return; }
+    const amount = parseFloat(amountMatch[1].replace(/,/g,''));
+    if(!(amount>0)){ pasteSkipped.push({line, reason:'Amount found was not a usable positive number.'}); return; }
+    const kind = classifyIncomeExpense(line);
+    if(!kind){ pasteSkipped.push({line, reason:"Could not tell whether this is income or expense -- no recognized keyword and no unambiguous CR/DR marker."}); return; }
+    const description = line.replace(dateMatch[0], '').trim();
+    pasteStaging.push({
+      id: newId(), date: dateMatch[1], dateISO: toISODate(dateParts), description, amount,
+      type: kind, categoryId: kind==='expense' ? guessCategory(description) : null
+    });
+  });
+}
+
+// A line pasted twice (the whole statement re-pasted, or the same line copied in by mistake)
+// would otherwise double-count that transaction silently -- found by review, 2026-12-07. Matched
+// on date+amount+description (case-insensitive), the same fields a human would use to recognize
+// "I've already entered this" -- no stable per-line identifier exists in free-text bank-statement
+// text the way Portfolio's CAS import can match on ISIN, so this is deliberately the next-best,
+// disclosed signal rather than a silent no-op.
+function isLikelyDuplicate(row){
+  return data.transactions.some(t=>
+    t.dateISO===row.dateISO && (+t.amount)===(+row.amount) && t.type===row.type &&
+    (t.description||'').trim().toLowerCase()===(row.description||'').trim().toLowerCase());
+}
+
+function commitStaged(){
+  let addedCount = 0, dupCount = 0;
+  pasteStaging.forEach(row=>{
+    if(isLikelyDuplicate(row)){ dupCount++; return; }
+    data.transactions.push({ id:row.id, date:row.date, dateISO:row.dateISO, description:row.description, amount:row.amount, type:row.type, categoryId: row.type==='expense' ? (row.categoryId||null) : null });
+    addedCount++;
+  });
+  pasteStaging = [];
+  pasteFeedback = `Added ${addedCount} transaction${addedCount===1?'':'s'} to the log below.`
+    + (dupCount>0 ? ` ${dupCount} row${dupCount===1?'':'s'} matched a transaction already in your log (same date, amount, and description) and ${dupCount===1?'was':'were'} not added again — add manually if ${dupCount===1?'it is':'they are'} genuinely separate.` : '')
+    + (pasteSkipped.length>0 ? ` ${pasteSkipped.length} line(s) stayed skipped — add those manually if they're real.` : '');
+  saveData(); render();
+}
+
+// Handles CSV/TXT (read as text) and Excel .xlsx/.xls (converted to the same CSV-shaped text via
+// the vendored SheetJS lib already loaded in this shell's <head>) -- identical pattern to Debt &
+// Loan Tracker's own wireFileUpload(), copy-adapted rather than centralized (this app's own
+// convention -- see financial-assistant/PROGRESS.md's "heavy optional libraries" note on why
+// shared-shape helpers are copied per module, not pulled into a new cross-module JS coupling).
+function wireFileUpload(fileInputEl, onText){
+  fileInputEl.onchange = async (e)=>{
+    const file = e.target.files[0];
+    if(!file) return;
+    const name = file.name.toLowerCase();
+    try{
+      if(name.endsWith('.xlsx') || name.endsWith('.xls')){
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf, {type:'array'});
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        onText(XLSX.utils.sheet_to_csv(sheet));
+      } else {
+        const reader = new FileReader();
+        const txt = await new Promise((res,rej)=>{ reader.onload=(ev)=>res(ev.target.result); reader.onerror=rej; reader.readAsText(file); });
+        onText(txt);
+      }
+    }catch(err){
+      alert('Could not read that file: ' + err.message);
+    }
+    fileInputEl.value = '';
+  };
+}
+
+// ---------- Monthly totals + honest rule-based signals (same "plain arithmetic, honest skip,
+// never a fabricated recommendation" philosophy as Portfolio Signals -- see computeConcentration
+// Signals()/renderPortfolioSignalsCard() elsewhere in this file for the precedent this follows).
+// Recurring income/expense entries count every month, unconditionally; pasted/confirmed
+// transactions count toward the summary only for the calendar month their own date falls in --
+// stated explicitly in the UI, not silently assumed. ----------
+function computeMonthlyTotals(){
+  const recurringIncome = data.incomeSources.reduce((s,x)=>s+(+x.amount||0),0);
+  const recurringExpense = data.expenseCategories.reduce((s,x)=>s+(+x.amount||0),0);
+  const now = new Date();
+  const curY = now.getFullYear(), curM = now.getMonth()+1;
+  const thisMonthTxns = data.transactions.filter(t=>t.dateISO && +t.dateISO.slice(0,4)===curY && +t.dateISO.slice(5,7)===curM);
+  const txnIncome = thisMonthTxns.filter(t=>t.type==='income').reduce((s,t)=>s+(+t.amount||0),0);
+  const txnExpense = thisMonthTxns.filter(t=>t.type==='expense').reduce((s,t)=>s+(+t.amount||0),0);
+  const uncategorizedExpense = thisMonthTxns.filter(t=>t.type==='expense' && !t.categoryId).reduce((s,t)=>s+(+t.amount||0),0);
+  const totalIncome = recurringIncome + txnIncome;
+  const totalExpense = recurringExpense + txnExpense;
+  const net = totalIncome - totalExpense;
+  return {
+    recurringIncome, recurringExpense, txnIncome, txnExpense, totalIncome, totalExpense, net,
+    savingsRate: totalIncome>0 ? (net/totalIncome*100) : null,
+    uncategorizedExpense, thisMonthTxnCount: thisMonthTxns.length
+  };
+}
+// Exposed only as a plain internal function, deliberately never attached to `window` or `FA` --
+// per this session's explicit scope, this module's clean monthly totals are NOT wired into
+// Goals' Emergency Fund calculator or Synthesis's FI/income-shock cards (each of those keeps its
+// own separate manual "monthly expenses" entry field, by this app's own established house rule
+// against false cross-module assumptions). Flagged in financial-assistant/PROGRESS.md as a
+// future integration point (an explicit, labeled, opt-in suggestion, same pattern the FI card
+// already uses for its one-time Emergency Fund pull) for a later session to decide on, not
+// built here.
+
+function computeSignals(){
+  const t = computeMonthlyTotals();
+  const flags = [];
+  if(t.totalIncome===0 && t.totalExpense===0){
+    flags.push({level:'gold', text:'No income or expenses recorded yet — add a recurring income source/expense category below, or paste a bank statement, to see your monthly picture.'});
+    return flags;
+  }
+  if(t.totalIncome===0){
+    flags.push({level:'gold', text:'No income recorded yet this month — add a recurring income source below, or check that a salary/credit line was actually detected from your pasted statement.'});
+  }
+  if(t.totalIncome>0 && t.totalExpense > t.totalIncome){
+    flags.push({level:'rust', text:`Spending exceeded income this month: ₹${t.totalExpense.toLocaleString('en-IN',{maximumFractionDigits:0})} spent vs. ₹${t.totalIncome.toLocaleString('en-IN',{maximumFractionDigits:0})} earned — a ₹${(t.totalExpense-t.totalIncome).toLocaleString('en-IN',{maximumFractionDigits:0})} shortfall.`});
+  }
+  if(t.totalExpense>0){
+    const pct = t.uncategorizedExpense/t.totalExpense*100;
+    if(pct>=15){
+      flags.push({level:'gold', text:`Uncategorized spending is ${pct.toFixed(0)}% of this month's total (₹${t.uncategorizedExpense.toLocaleString('en-IN',{maximumFractionDigits:0})}) — add a matching expense category below so pasted transactions can be classified, or assign one manually in the transaction log.`});
+    }
+  }
+  return flags;
+}
+
+// ---------- Render ----------
+const INCOME_STARTERS = ['Salary','Freelance / business income','Rental income','Interest / dividends','Other income'];
+const EXPENSE_STARTERS = ['Housing','Groceries','Transport','Utilities','Entertainment','Health','Insurance premiums','Savings / investments'];
+
+function money(n){ return '₹' + (+n||0).toLocaleString('en-IN', {maximumFractionDigits:0}); }
+
+function renderIncomeCard(content){
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `<h3>Recurring income sources</h3><p class="helptext" style="margin-bottom:10px;">A simple monthly figure per source — salary, rent you receive, freelance income. Counted every month in the summary above, no need to re-enter it each month.</p>`;
+  content.appendChild(card);
+
+  if(data.incomeSources.length===0){
+    const empty = document.createElement('div');
+    empty.className = 'helptext';
+    empty.style.marginBottom = '10px';
+    empty.textContent = 'No income sources added yet.';
+    card.appendChild(empty);
+  }
+  data.incomeSources.forEach(src=>{
+    const row = document.createElement('div');
+    row.className = 'field-row';
+    row.innerHTML = `
+      <div class="field"><label>Source</label><input data-f="label" data-id="${src.id}" value="${src.label||''}" placeholder="e.g. Salary"></div>
+      <div class="field"><label>Monthly amount (₹)</label><input data-f="amount" data-id="${src.id}" type="number" value="${src.amount||''}"></div>
+      <div class="field" style="flex:0 0 auto; min-width:0; display:flex; align-items:flex-end;"><button class="btn small ghost" data-del="${src.id}">✕</button></div>
+    `;
+    card.appendChild(row);
+    row.querySelectorAll('[data-f]').forEach(el=>{
+      el.onchange = (e)=>{
+        const s = data.incomeSources.find(x=>x.id===e.target.dataset.id);
+        s[e.target.dataset.f] = e.target.value; saveData(); render();
+      };
+    });
+    row.querySelector('[data-del]').onclick = ()=>{
+      data.incomeSources = data.incomeSources.filter(x=>x.id!==src.id);
+      saveData(); render();
+    };
+  });
+
+  const addRow = document.createElement('div');
+  addRow.style.marginTop = '8px';
+  addRow.innerHTML = `<button class="btn primary" id="ie_add_income_btn">+ Add an income source</button>
+    <div class="helptext" style="margin-top:8px;">Quick-add: ${INCOME_STARTERS.map(s=>`<button class="btn small ghost" data-chip="${s}" style="margin:3px 4px 0 0;">${s}</button>`).join('')}</div>`;
+  card.appendChild(addRow);
+  addRow.querySelector('#ie_add_income_btn').onclick = ()=>{
+    data.incomeSources.push({id:newId(), label:'', amount:''});
+    saveData(); render();
+  };
+  addRow.querySelectorAll('[data-chip]').forEach(btn=>{
+    btn.onclick = ()=>{
+      const label = btn.dataset.chip;
+      if(data.incomeSources.some(x=>(x.label||'').trim().toLowerCase()===label.toLowerCase())) return;
+      data.incomeSources.push({id:newId(), label, amount:''});
+      saveData(); render();
+    };
+  });
+}
+
+function renderExpenseCard(content){
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `<h3>Recurring expense categories</h3><p class="helptext" style="margin-bottom:10px;">A simple monthly budget figure per category. These are also what the bank-statement auto-detect below matches pasted transactions against — add categories here first for better auto-categorization.</p>`;
+  content.appendChild(card);
+
+  if(data.expenseCategories.length===0){
+    const empty = document.createElement('div');
+    empty.className = 'helptext';
+    empty.style.marginBottom = '10px';
+    empty.textContent = 'No expense categories added yet.';
+    card.appendChild(empty);
+  }
+  data.expenseCategories.forEach(cat=>{
+    const row = document.createElement('div');
+    row.className = 'field-row';
+    row.innerHTML = `
+      <div class="field"><label>Category</label><input data-f="label" data-id="${cat.id}" value="${cat.label||''}" placeholder="e.g. Housing, Groceries, Transport"></div>
+      <div class="field"><label>Monthly amount (₹)</label><input data-f="amount" data-id="${cat.id}" type="number" value="${cat.amount||''}"></div>
+      <div class="field" style="flex:0 0 auto; min-width:0; display:flex; align-items:flex-end;"><button class="btn small ghost" data-del="${cat.id}">✕</button></div>
+    `;
+    card.appendChild(row);
+    row.querySelectorAll('[data-f]').forEach(el=>{
+      el.onchange = (e)=>{
+        const c = data.expenseCategories.find(x=>x.id===e.target.dataset.id);
+        c[e.target.dataset.f] = e.target.value; saveData(); render();
+      };
+    });
+    row.querySelector('[data-del]').onclick = ()=>{
+      data.expenseCategories = data.expenseCategories.filter(x=>x.id!==cat.id);
+      // A transaction referencing this category becomes explicitly Uncategorized, never a
+      // dangling id that resolves to nothing -- same honesty standard as every other field here.
+      data.transactions.forEach(t=>{ if(t.categoryId===cat.id) t.categoryId = null; });
+      saveData(); render();
+    };
+  });
+
+  const addRow = document.createElement('div');
+  addRow.style.marginTop = '8px';
+  addRow.innerHTML = `<button class="btn primary" id="ie_add_expense_btn">+ Add an expense category</button>
+    <div class="helptext" style="margin-top:8px;">Quick-add: ${EXPENSE_STARTERS.map(s=>`<button class="btn small ghost" data-chip="${s}" style="margin:3px 4px 0 0;">${s}</button>`).join('')}</div>`;
+  card.appendChild(addRow);
+  addRow.querySelector('#ie_add_expense_btn').onclick = ()=>{
+    data.expenseCategories.push({id:newId(), label:'', amount:''});
+    saveData(); render();
+  };
+  addRow.querySelectorAll('[data-chip]').forEach(btn=>{
+    btn.onclick = ()=>{
+      const label = btn.dataset.chip;
+      if(data.expenseCategories.some(x=>(x.label||'').trim().toLowerCase()===label.toLowerCase())) return;
+      data.expenseCategories.push({id:newId(), label, amount:''});
+      saveData(); render();
+    };
+  });
+}
+
+function renderStaging(container){
+  if(pasteStaging.length===0 && pasteSkipped.length===0) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'import-group';
+  wrap.style.marginTop = '10px';
+  if(pasteStaging.length>0){
+    wrap.innerHTML = `<h4>Detected ${pasteStaging.length} transaction${pasteStaging.length===1?'':'s'} — review before adding</h4>
+      <p class="helptext" style="margin-bottom:8px;">Nothing below is saved yet — change Type/Category as needed, remove any row that's wrong, then confirm.</p>
+      <div class="table-scroll"><table class="day-table" id="ie_stage_table">
+        <thead><tr><th>Date</th><th>Description</th><th>Amount</th><th>Type</th><th>Category</th><th></th></tr></thead>
+        <tbody>
+        ${pasteStaging.map(r=>`
+          <tr data-row="${r.id}">
+            <td data-label="Date">${r.date}</td>
+            <td data-label="Description">${r.description}</td>
+            <td data-label="Amount">${money(r.amount)}</td>
+            <td data-label="Type"><select data-stage-f="type" data-id="${r.id}">
+              <option value="income" ${r.type==='income'?'selected':''}>Income</option>
+              <option value="expense" ${r.type==='expense'?'selected':''}>Expense</option>
+            </select></td>
+            <td data-label="Category">${r.type==='expense' ? `<select data-stage-f="categoryId" data-id="${r.id}">
+              <option value="" ${!r.categoryId?'selected':''}>Uncategorized</option>
+              ${data.expenseCategories.map(c=>`<option value="${c.id}" ${r.categoryId===c.id?'selected':''}>${c.label}</option>`).join('')}
+            </select>` : '<span class="helptext">—</span>'}</td>
+            <td data-label=""><button class="btn small ghost" data-stage-del="${r.id}">✕</button></td>
+          </tr>
+        `).join('')}
+        </tbody>
+      </table></div>
+      <button class="btn primary" id="ie_confirm_btn" style="margin-top:10px;">Add ${pasteStaging.length} transaction${pasteStaging.length===1?'':'s'} to log</button>
+      <button class="btn small ghost" id="ie_discard_btn" style="margin-top:10px; margin-left:8px;">Discard all</button>
+    `;
+  }
+  container.appendChild(wrap);
+  if(pasteSkipped.length>0){
+    const skipDiv = document.createElement('div');
+    skipDiv.style.marginTop = pasteStaging.length>0 ? '14px' : '0';
+    skipDiv.innerHTML = `<h4 style="font-family:var(--serif); font-size:14px; margin-bottom:8px;">${pasteSkipped.length} line(s) skipped — ambiguous</h4>
+      ${pasteSkipped.map(s=>`<div class="helptext" style="margin-bottom:4px;">“${s.line}” — ${s.reason}</div>`).join('')}
+      <p class="helptext">Not added — add any real transaction among these manually above.</p>`;
+    wrap.appendChild(skipDiv);
+  }
+
+  if(pasteStaging.length>0){
+    wrap.querySelectorAll('[data-stage-f]').forEach(el=>{
+      el.onchange = (e)=>{
+        const row = pasteStaging.find(x=>x.id===e.target.dataset.id);
+        row[e.target.dataset.stageF] = e.target.value;
+        if(e.target.dataset.stageF==='type' && e.target.value==='income') row.categoryId = null;
+        render();
+      };
+    });
+    wrap.querySelectorAll('[data-stage-del]').forEach(btn=>{
+      btn.onclick = ()=>{
+        pasteStaging = pasteStaging.filter(x=>x.id!==btn.dataset.stageDel);
+        render();
+      };
+    });
+    wrap.querySelector('#ie_confirm_btn').onclick = ()=> commitStaged();
+    wrap.querySelector('#ie_discard_btn').onclick = ()=>{ pasteStaging=[]; pasteSkipped=[]; render(); };
+  }
+}
+
+function renderPasteCard(content){
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `
+    <h3>Auto-detect from a bank statement</h3>
+    <p class="helptext" style="margin-bottom:8px;">Paste raw statement text as-is (or upload CSV/TXT/Excel) — column order doesn't matter. Each line is classified as income or expense from its description and any CR/DR marker (same validated approach as the Debt &amp; Loan Tracker's EMI detector), with a best-effort category guess for expenses against the categories you've defined above. Nothing is added until you review and confirm below.</p>
+    <textarea id="ie_paste" rows="4" placeholder="Paste statement rows here"></textarea>
+    <div style="display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;">
+      <button class="btn small primary" id="ie_scan_btn">Scan statement</button>
+      <span class="helptext" style="margin:0;">or</span>
+      <button class="btn small ghost" id="ie_file_btn">Choose file (CSV/TXT/Excel)</button>
+      <input type="file" id="ie_file" accept=".csv,.txt,.xlsx,.xls" style="display:none">
+    </div>
+    <div id="ie_paste_feedback" class="helptext" style="margin:6px 0;">${pasteFeedback}</div>
+    <div id="ie_staging"></div>
+  `;
+  content.appendChild(card);
+  card.querySelector('#ie_file_btn').onclick = ()=> card.querySelector('#ie_file').click();
+  wireFileUpload(card.querySelector('#ie_file'), (txt)=>{ card.querySelector('#ie_paste').value = txt; });
+  card.querySelector('#ie_scan_btn').onclick = ()=>{
+    scanStatement(card.querySelector('#ie_paste').value);
+    pasteFeedback = '';
+    render();
+  };
+  renderStaging(card.querySelector('#ie_staging'));
+}
+
+function renderTransactionLog(content){
+  const el = document.createElement('details');
+  el.className = 'collapsible';
+  if(transactionLogOpen) el.open = true;
+  el.ontoggle = ()=>{ transactionLogOpen = el.open; };
+  const sorted = data.transactions.slice().sort((a,b)=>(b.dateISO||'').localeCompare(a.dateISO||''));
+  el.innerHTML = `<summary>Transaction log <span class="summary-hint">— ${data.transactions.length} entr${data.transactions.length===1?'y':'ies'} from confirmed statement scans</span></summary>
+    <div class="details-body" id="ie_txn_body"></div>`;
+  content.appendChild(el);
+  const body = el.querySelector('#ie_txn_body');
+  if(sorted.length===0){
+    body.innerHTML = `<div class="helptext">No transactions logged yet — confirmed rows from the paste-&amp;-scan box above land here.</div>`;
+    return;
+  }
+  const table = document.createElement('table');
+  table.className = 'day-table';
+  table.innerHTML = `<thead><tr><th>Date</th><th>Description</th><th>Type</th><th>Category</th><th>Amount</th><th></th></tr></thead><tbody>
+    ${sorted.map(t=>`
+      <tr data-txn="${t.id}">
+        <td data-label="Date">${t.date}</td>
+        <td data-label="Description">${t.description}</td>
+        <td data-label="Type"><span class="tag ${t.type==='income'?'green':'rust'}">${t.type==='income'?'Income':'Expense'}</span></td>
+        <td data-label="Category">${t.type==='expense' ? `<select data-txn-cat="${t.id}">
+          <option value="" ${!t.categoryId?'selected':''}>Uncategorized</option>
+          ${data.expenseCategories.map(c=>`<option value="${c.id}" ${t.categoryId===c.id?'selected':''}>${c.label}</option>`).join('')}
+        </select>` : '—'}</td>
+        <td data-label="Amount">${money(t.amount)}</td>
+        <td data-label=""><button class="btn small ghost" data-txn-del="${t.id}">✕</button></td>
+      </tr>
+    `).join('')}
+  </tbody>`;
+  body.appendChild(table);
+  body.querySelectorAll('[data-txn-cat]').forEach(sel=>{
+    sel.onchange = (e)=>{
+      const tx = data.transactions.find(x=>x.id===e.target.dataset.txnCat);
+      tx.categoryId = e.target.value || null;
+      saveData(); render();
+    };
+  });
+  body.querySelectorAll('[data-txn-del]').forEach(btn=>{
+    btn.onclick = ()=>{
+      data.transactions = data.transactions.filter(x=>x.id!==btn.dataset.txnDel);
+      saveData(); render();
+    };
+  });
+}
+
+function render(){
+  const content = document.getElementById('content_ie');
+  content.innerHTML = '';
+
+  const header = document.createElement('div');
+  header.className = 'panel-header';
+  header.innerHTML = `
+    <div class="eyebrow">Financial OS · what came in, what went out, where — this month</div>
+    <h2>Income &amp; Expense</h2>
+    <p class="desc">ITRGenie tracks income for tax filing and Net Worth tracks assets/liabilities as a point-in-time snapshot — neither covers ordinary monthly cash flow. This does: a recurring income/expense budget you set up once, plus a bank-statement paste that auto-detects and categorizes individual transactions.</p>
+  `;
+  content.appendChild(header);
+
+  const t = computeMonthlyTotals();
+  const summaryCard = document.createElement('div');
+  summaryCard.className = 'card';
+  summaryCard.innerHTML = `
+    <h3>This month</h3>
+    <div class="stat-grid">
+      <div class="stat-tile"><div class="stat-label">Total income</div><div class="stat-value">${money(t.totalIncome)}</div></div>
+      <div class="stat-tile"><div class="stat-label">Total expenses</div><div class="stat-value">${money(t.totalExpense)}</div></div>
+      <div class="stat-tile accent"><div class="stat-label">${t.net>=0 ? 'Net surplus' : 'Net deficit'}</div><div class="stat-value" style="color:${t.net>=0?'var(--green)':'var(--rust)'};">${money(Math.abs(t.net))}</div></div>
+      <div class="stat-tile"><div class="stat-label">Savings rate</div><div class="stat-value">${t.savingsRate===null ? '—' : t.savingsRate.toFixed(1)+'%'}</div></div>
+    </div>
+    <p class="helptext" style="margin-top:10px;">Recurring income/expenses below count every month; pasted-and-confirmed transactions count toward the calendar month their own date falls in — this month is ${now_label()}. See the transaction log below for anything logged from other months.</p>
+  `;
+  content.appendChild(summaryCard);
+
+  const sigFlags = computeSignals();
+  const sigCard = document.createElement('div');
+  sigCard.className = 'card';
+  sigCard.innerHTML = `
+    <div class="notice">
+      <strong>Rule-based flags only — not financial advice.</strong> Everything below is plain
+      arithmetic on the income/expense data already in this module. A flag never fires when the
+      numbers it needs are missing — it's honestly skipped, never guessed or defaulted.
+    </div>
+  `;
+  content.appendChild(sigCard);
+  if(sigFlags.length===0){
+    sigCard.innerHTML += `<div class="helptext" style="margin-top:8px; color:var(--green);">No flags right now.</div>`;
+  } else {
+    sigCard.innerHTML += sigFlags.map(f=>`<div class="notice${f.level==='rust'?' warn':''}" style="margin-top:8px;">${f.text}</div>`).join('');
+  }
+
+  renderIncomeCard(content);
+  renderExpenseCard(content);
+  renderPasteCard(content);
+  renderTransactionLog(content);
+}
+function now_label(){ return new Date().toLocaleDateString('en-IN', {month:'long', year:'numeric'}); }
+
+function exportData(){
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `income-expense-${new Date().toISOString().slice(0,10)}.json`;
+  a.click(); URL.revokeObjectURL(url);
+}
+function importData(file){
+  const reader = new FileReader();
+  reader.onload = (ev)=>{
+    try{
+      data = JSON.parse(ev.target.result);
+      data.incomeSources = data.incomeSources || [];
+      data.expenseCategories = data.expenseCategories || [];
+      data.transactions = data.transactions || [];
+      saveData(); render();
+    }catch(err){ alert('Could not read that file — not valid JSON.'); }
+  };
+  reader.readAsText(file);
+}
+
+// Lazy-mount, same decision and same mechanism as Portfolio/ITRGenie (the mount callback, not
+// eager top-level render()) -- this is a fresh module with no eager-render precedent of its own
+// to preserve, and there's no reason to default back to the earlier (now-corrected) eager
+// pattern the first 5 modules happened to use before the mount callback existed.
+FA.registerModule({
+  id: 'ie',
+  label: 'Income & Expense',
+  containerId: 'content_ie',
+  exportFn: exportData,
+  importFn: importData,
+  mount: function(){ render(); }
 });
 })();
 </script>

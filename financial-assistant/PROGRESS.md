@@ -959,3 +959,292 @@ non-blocking): XLSX's 437KB unconditional load in `<head>` (pre-existing from ba
 this round — a good next speed win, not a safety issue); and the standing "Known gap" from batch 3
 below this entry — whether/when this file becomes the real shipped replacement for the 7 standalone
 pages, and what happens to those 7 files at that point. Still not decided by any session.
+
+## Added (2026-12-06) — 8th module: Income & Expense (new, built directly in the shell)
+
+Built the new **Income & Expense** module directly inside this shell, per
+`SINGLE_FILE_ARCHITECTURE.md`'s migration order item 4 ("built directly inside the shell, not
+migrated" — there is no standalone `income-expense/index.html` twin and none is planned). Fills
+an explicitly identified gap: ITRGenie covers income for tax filing and Net Worth covers
+assets/liabilities as point-in-time snapshots — nothing previously tracked ordinary monthly cash
+flow ("what came in, what went out, where, this month"). Own storage key
+(`income_expense_data_v1`), own container (`#content_ie`), registered via
+`FA.registerModule({id:'ie', ...})` exactly like every other module, lazy-mounted (its `mount`
+callback runs `render()` on first click, matching the Portfolio/ITRGenie precedent — a fresh
+module has no eager-render history of its own to preserve, so there was no reason to default back
+to the earlier, now-corrected eager pattern).
+
+### What this module does
+1. **Recurring income sources** — guided card list (label + monthly ₹ amount), "+ Add an income
+   source" button plus one-tap starter chips (Salary, Freelance/business income, Rental income,
+   Interest/dividends, Other income) — same card-based, inline-edit, no-modal convention as
+   Insurance's "+ Add a policy"/Goals' "+ Add a goal".
+2. **Recurring expense categories** — same pattern, starter chips (Housing, Groceries, Transport,
+   Utilities, Entertainment, Health, Insurance premiums, Savings/investments). These categories are
+   also what the bank-statement auto-detect (below) matches pasted expense lines against.
+3. **Bank-statement paste auto-detect** — the main automation win. Paste-and-parse plus file
+   upload (CSV/TXT/Excel via the vendored SheetJS already in this shell's `<head>`), classifying
+   each line as income or expense and, for expenses, suggesting a category. Deliberately **adapted
+   from Debt & Loan Tracker's own validated classifier** (`classifyLoanTxn`/`stripLikelyBalance`,
+   including its documented date-digit-exclusion and balance-column fixes) rather than invented
+   fresh — see "Classifier design" below for exactly what was reused vs. extended.
+4. **Monthly summary** — Total income, Total expenses, Net surplus/deficit, Savings rate (%),
+   rendered as a numbers-first `stat-grid` immediately after the header (per this app's usability
+   convention — no explanatory paragraph above the numbers). Recurring income/expenses count every
+   month unconditionally; pasted-and-confirmed transactions count toward the summary only for the
+   calendar month their own date falls in — stated explicitly in the card's own helptext, not
+   silently assumed (transactions from other months still live in the Transaction log below, just
+   excluded from this headline figure).
+5. **Honest rule-based signals** — same philosophy and the same literal framing banner as
+   Portfolio Signals ("Rule-based flags only — not financial/investment advice... a flag never
+   fires when the numbers it needs are missing — it's honestly skipped, never guessed or
+   defaulted"). Three flags, all plain arithmetic on this module's own data: no income/expenses
+   recorded yet; spending exceeded income this month; uncategorized spending ≥15% of this month's
+   total expenses.
+6. **Transaction log** — a collapsible listing every confirmed transaction (sorted newest first),
+   with an editable category dropdown (to fix an Uncategorized row after the fact) and per-row
+   delete.
+
+### Classifier design — adapted from Loans, not invented fresh
+`classifyIncomeExpense(desc)` reuses the same two signal classes Loans' own `classifyLoanTxn`
+already validates: explicit keyword text (SALARY/STIPEND/PAYROLL/CREDIT INTEREST/DIVIDEND/REFUND →
+income; EMI/ECS/NACH/ATM WDL/UPI/POS → expense) and an explicit, standalone CR/DR marker token —
+trusted only when it appears alone (CR without DR anywhere else on the line, or vice versa); a
+line carrying both markers falls through to the keyword check instead of being resolved, the same
+"don't trust a marker signal that isn't actually unambiguous" discipline Loans' own
+`stripLikelyBalance` fix history already established. No signal at all → `null` → honest skip with
+a stated reason, never a guess.
+
+`stripLikelyBalance` (the running-balance-column exclusion) and the date-digit-exclusion are
+copied **verbatim** from Loans (same "Bal/Balance" label check, same "`<amount> DR/CR <balance>`"
+marker-between-two-numbers check, same requirement that a candidate look amount-shaped — `.XX` —
+before it's trusted as sitting next to a marker). Dates reuse Loans' own 3-format `dateRe`
+(DD/MM/YYYY-any-separator, YYYY-MM-DD, "01-Jan-2026"/"01 January 2026"), parsed further here (Loans
+never needed to) into actual day/month/year — assuming DD/MM/YYYY for the ambiguous all-numeric
+case, per Loans' own stated format list, not a new convention.
+
+**One real gap found and fixed during this session's own verification, not shipped as discovered**:
+a bank-statement line with a reference/cheque/account number sitting next to the real amount but
+**no balance-shaped marker at all** (e.g. `UPI/SWIGGY/4356789/ORDER 450.00 DR`) was being wrongly
+skipped as "balance-ambiguous", because `stripLikelyBalance`'s own `ambiguous:true` (meaning
+neither of ITS two signals resolved the line) was being treated as an immediate skip, when it only
+means "no balance column was confidently identified" — it says nothing about whether the remaining
+candidates are actually undecidable. Fixed by falling back, in that case, to a distinguishing
+signal **already proven and used elsewhere in this same codebase** (Loans' own 2026-08-13 fix: a
+real transaction/balance figure is reliably paise-formatted `.XX`, a reference/cheque number never
+is) rather than a new heuristic — exactly one decimal-formatted candidate among several is
+preferred; zero or 2+ decimal candidates stays a genuine, honestly-reported skip. Fuzz-verified
+against 7 realistic lines (see Verification below) including the exact case that exposed the bug.
+
+**Category guessing** (`guessCategory`) matches ONLY against categories the user has already
+defined — first a direct word-match of the description against an existing category's own label,
+then a small built-in merchant-name hint table (SWIGGY/ZOMATO/EATSURE/DOMINOS → "Food",
+UBER/OLA/RAPIDO/IRCTC/fuel → "Transport", AMAZON/FLIPKART/MYNTRA → "Shopping",
+NETFLIX/HOTSTAR/SPOTIFY/BOOKMYSHOW → "Entertainment", utility/telecom keywords → "Utilities",
+RENT → "Housing", BIGBASKET/DMART/BLINKIT/ZEPTO/GROFERS/grocer → "Groceries",
+HOSPITAL/PHARMACY/CLINIC/APOLLO/MEDPLUS → "Health") that only resolves to a suggestion if the user
+happens to already have a category with that exact name. Never invents a new category. If neither
+matches, the row lands in the explicit "Uncategorized" option — never a silently-guessed label —
+and every suggestion (matched or not) is shown as an **editable `<select>` on the staging table**
+the user reviews before anything is committed, never auto-filed.
+
+### Mechanical checks required before writing any CSS (per `SINGLE_FILE_ARCHITECTURE.md`'s
+hardened checklist)
+Ran the same scripted property-level CSS selector diff this project's process requires, not a
+manual read. Because every new selector this module needed is scoped under the brand-new
+`#content_ie` id (which, by construction, cannot already exist in the other 7 modules' `<style>`
+blocks — confirmed via the same script plus a direct grep for `content_ie`/the only genuinely
+unscoped addition, `.ie-chip`, zero matches found anywhere in the file pre-existing), the diff
+script's job here was to prove a negative rather than find real collisions — it did: **0 selectors
+shared with the other 7 modules' CSS, 0 property-level collisions.** New rules added:
+`#content_ie{...}` (same 900px/26px-32px sizing shape as Insurance/Loans/Goals/Net Worth, the
+plain-single-column modules this one most resembles — no standalone page's own sizing to match
+against, since this module was never a standalone file) and `#content_ie table.day-table
+select{...}` (this module's staging/transaction-log tables render a `<select>` inside
+`table.day-table` cells for Type/Category — no other module does this, so the existing
+`table.day-table input[...]` styling rules don't cover it; this is a new, `#content_ie`-scoped
+selector that cannot collide with anything by construction). Also grepped the new module's own
+source for `document.querySelector`/`querySelectorAll` by class — **zero hits**; every query is
+scoped to a local container element (`card.querySelectorAll(...)`, `wrap.querySelectorAll(...)`,
+`body.querySelectorAll(...)`), never `document`-level, so this module introduces no new instance of
+the class-based-query collision risk the architecture doc flags.
+
+### A real JS bug found and fixed during this session's own verification (not shipped)
+The staging table's Type/Category `<select>` elements used the attribute `data-stage-f` (to avoid
+colliding with the unrelated `data-f` attribute the guided income/expense forms already use on the
+same page), but the `onchange` handler wiring them up read `e.target.dataset.f` instead of
+`e.target.dataset.stageF` — a plain attribute-name mismatch. Effect: editing Type/Category on a
+staged (not-yet-committed) row silently did nothing — the `<select>` visually changed (browser-
+native behavior) but the underlying `pasteStaging` row never updated, so confirming would have
+committed the ORIGINAL detected type/category regardless of what the user picked. Found by the
+required interactive verification (not assumed correct from a code read) when switching a staged
+row's Type from Income to Expense didn't reveal the Category dropdown as expected. Fixed
+(`e.target.dataset.stageF`), re-verified live: switching Type now correctly reveals/hides the
+Category cell, and the edited value is what gets committed.
+
+### Verification (real headless Chromium via Playwright, disposable scripts, not kept in the repo)
+- **Fresh load**: 0 console/page errors. Nav item appears correctly (`Income & Expense`, 8th
+  item). Full regression click-through of all 8 modules (ins→ln→gl→nw→syn→pf→itr→ie): 0 errors,
+  each module's own container shows/hides correctly.
+- **Guided forms + persistence**: added an income source via "+ Add an income source" then the
+  real label/amount `<input>`s (not bulk paste); added two expense categories via the one-tap
+  starter chips, then filled their amounts via the real inputs. Confirmed `income_expense_data_v1`
+  persisted the correct shape (`{incomeSources, expenseCategories, transactions}`) and **survived a
+  real page reload** — summary stat-grid showed identical numbers before and after reload (Total
+  income ₹80,000, Total expenses ₹11,000, Net surplus ₹69,000, Savings rate 86.3% — hand-traced:
+  69,000/80,000 = 0.8625 → 86.25% → `toFixed(1)` → "86.3", matches exactly).
+- **Bank-statement paste — hand-traced against a realistic messy 7-line statement** (salary credit,
+  UPI debits with merchant names matching user-defined categories, a DR/CR-marker ambiguous line, a
+  comma-grouped amount, a reference-number line, and a balance-column line):
+  1. `01/04/2026 NEFT CR SALARY XYZ CORP 85,000.00 CR` → income, ₹85,000 (SALARY keyword + lone CR
+     marker agree) ✓.
+  2. `03/04/2026 UPI/SWIGGY/4356789/ORDER 450.00 DR` → expense, ₹450, category **Food** (SWIGGY
+     hint, "Food" category exists) ✓ — this is the exact line that exposed the reference-number bug
+     above; confirmed correctly classified after the fix.
+  3. `05/04/2026 UPI-OLA CABS-312423 220.00 DR` → expense, ₹220, category **Transport** ✓.
+  4. `12/04/2026 FUNDS TRANSFER UTR0099887766 DR CR 2,500.00` → **honestly skipped**, reason "Could
+     not tell whether this is income or expense — no recognized keyword and no unambiguous CR/DR
+     marker" (both markers present, no keyword) ✓ — the required DR/CR-marker-ambiguous case.
+  5. `15/04/2026 UPI/BIGBASKET/998877/ORDER 1,245.00 DR` → expense, **₹1,245** (comma-grouped amount
+     parsed correctly, not split into 1/245), category **Groceries** ✓.
+  6. `18/04/2026 UPI/AMAZON REF 1122334455 2,999.00 DR` → expense, ₹2,999, category **""
+     (Uncategorized)** — Amazon hint resolves to "Shopping", but no "Shopping" category was defined,
+     so correctly left Uncategorized rather than guessed ✓.
+  7. `20/04/2026 SALARY CREDIT NEFT XYZ CORP 85,000.00 CR 1,25,000.00` → income, **₹85,000** (the
+     ₹1,25,000 balance correctly identified and stripped via the `<amount> CR <balance>` marker
+     signal, not picked as the transaction amount) ✓.
+  All 6 non-skipped rows landed in the editable staging table (type/category changeable via real
+  `<select>`s) before confirm; clicking "Add 6 transactions to log" committed exactly those 6 to
+  `income_expense_data_v1.transactions` with byte-identical amounts/categories to the hand-trace
+  above, and the 1 skipped line was never committed.
+- **Staging interactions**: switching a staged row's Type (Income↔Expense) correctly
+  shows/hides its Category `<select>` live (after the `dataset.stageF` fix above); removing one
+  staged row via its own ✕ leaves the rest; "Discard all" clears staging with zero rows committed
+  (re-confirmed `transactions` stayed empty) — re-verified this is the SAME commit path real users
+  go through, not a shortcut.
+- **Monthly summary + signals — hand-traced against a second, independent fixture**: 1 recurring
+  expense category (Rent, blank amount) + 1 recurring category (Food, blank amount); transactions:
+  a December (current month) ₹10,000 income, a December ₹5,000 Food-categorized expense, a December
+  ₹40,000 Uncategorized expense, and a stray April (`t4`, ₹999,999 income) transaction. Computed by
+  hand: totalIncome = 0+10,000 = ₹10,000; totalExpense = 0+5,000+40,000 = ₹45,000 (the April ₹999,999
+  correctly EXCLUDED — confirmed the "this month" date filter actually works, not just stated);
+  net = -₹35,000 (deficit); savingsRate = -35,000/10,000×100 = **-350.0%** — app showed exactly
+  this. Signals: "Spending exceeded income this month: ₹45,000 spent vs. ₹10,000 earned — a
+  ₹35,000 shortfall" ✓ (45,000>10,000); "Uncategorized spending is 89% of this month's total
+  (₹40,000)" ✓ (40,000/45,000×100 = 88.89% → rounds to 89%, ≥15% threshold). Both flags' arithmetic
+  matched the hand calculation exactly; no flag fired that shouldn't have (no "no income" flag,
+  since totalIncome>0).
+- **Transaction log**: opened the collapsible, reassigned an Uncategorized transaction's category
+  via its own `<select>` (persisted to `income_expense_data_v1` immediately), then deleted it via
+  its own ✕ (removed from storage, confirmed).
+- **Export/Import dispatch**: with Income & Expense active, clicking the shell's shared `#exportBtn`
+  downloaded `income-expense-<date>.json` containing both `incomeSources` and `expenseCategories`
+  keys (and, implicitly, `transactions`) — confirmed the shell's active-module dispatch reaches this
+  module correctly, same mechanism every other module already uses.
+- **No-bleed, full 8-module seed**: seeded all 8 modules' storage keys simultaneously with
+  genuinely distinct fixture markers (reusing this file's own established method —
+  `ZELNORA_LIFE_INSURER`/`QUARRYBANK_LENDER`/`VELVETHORN_GOAL`/`BRINDLEMOOR_ASSET`/`QUIXOTRONIC`/
+  `ZANTRIPEL_EMPLOYER` for the 6 pre-existing modules with a "name" field, plus
+  `NIGHTSHADE_SALARY`/`NIGHTSHADE_MERCHANT` for this module), clicked through all 8 tabs: 0
+  console/page errors. Confirmed `content_ie`'s own rendered HTML contains none of the other 6
+  modules' markers, and none of the other modules' rendered HTML contains either of this module's
+  own markers, in both directions. (One test-fixture-only snag, not a real app bug: an initial,
+  intentionally-partial `itr_advisor_profile_v1` seed tripped a pre-existing ITRGenie dashboard
+  read of `p.incomeSources.equityMF` on a field my partial fixture omitted — ITRGenie's own code,
+  untouched by this session; fixed by seeding ITRGenie's own full default-profile shape instead of
+  a bare partial object, which is what a real saved profile always looks like.)
+- **DOM id audit**, all 8 modules' realistic data loaded simultaneously, every module's nav item
+  clicked at least once (including this module's own staging table + transaction log, both
+  populated): **127 total ids, 127 unique, 0 duplicates.**
+- **Mobile (375×812) and both themes**: full DOM text-node sweep (skipping hidden/`display:none`
+  ancestors) on `#content_ie` with realistic seeded data — **minimum font size 13px** in both
+  themes, **0 text under 13px**, **0 horizontal overflow** in either theme. Screenshotted the full
+  page (header → summary → signals → income/expense guided lists + starter chips → paste/staging
+  table → transaction log) at 1280px in both themes and at 375px in light — gold/rust/green accents,
+  hairline borders, serif headings/mono body, and the seal mark all read correctly; numbers-first
+  layout confirmed (the `stat-grid` summary sits immediately after the header, before any guided
+  form or explanatory text, per this app's usability convention).
+
+### Known gap / deliberately NOT built this session
+- **Cross-module integration deliberately NOT wired** (per this session's explicit scope): this
+  module computes clean, correct `computeMonthlyTotals()` internally (its own plain function,
+  never attached to `window` or `FA`), but Goals' Emergency Fund calculator and Synthesis's
+  FI/income-shock cards each keep their OWN separate manual "monthly expenses" entry field, by this
+  app's established house rule against false cross-module assumptions (see
+  `SINGLE_FILE_ARCHITECTURE.md`/`financial-os-conventions`). **Flagged here as a future
+  integration point**: a later session could offer this module's own income/expense totals as an
+  explicit, labeled, OPT-IN suggestion — the same pattern the FI card already uses for its one-time
+  pull from the Emergency Fund goal — but that's a deliberate design decision for that session to
+  make, not assumed or silently wired here.
+- **"This month" scoping is by the browser's local calendar date, not a user-selectable period.**
+  A user who pastes last month's full statement will see those transactions correctly excluded
+  from the headline summary (by design, stated in the UI) but they remain visible/editable in the
+  Transaction log. No month-picker/historical-summary view was built — flagged as a reasonable next
+  increment, not built here to keep this batch's scope to what was asked.
+- **Numeric-only dates assume DD/MM/YYYY**, matching Loans' own stated format list, not a new
+  convention — a pasted statement using MM/DD/YYYY (US-style) would misread day/month for the
+  "this month" filter. Not currently detected or warned about; same limitation class Loans already
+  carries forward unaddressed, not newly introduced here.
+- No standalone `income-expense/index.html` was created or is planned — this module exists only
+  inside `financial-assistant/index.html`, per this session's explicit instruction.
+
+### Design invariants (same as every other module)
+Own storage key (`income_expense_data_v1`) never touched by another module's code; shared
+`itrgenie_theme` key for the light/dark toggle; zero external dependencies/network calls (the
+paste/file-upload parsing is 100% local, reusing the vendored SheetJS already loaded in this
+shell's `<head>`); lazy-mounted via the registry's existing `mount` callback, not eager; every
+`document`-level query avoided in favor of container-scoped queries, so no new class-based-query
+collision risk is introduced for future modules to re-check against.
+
+Files touched this update: `/home/user/Financial-OS/financial-assistant/index.html` (edited — new
+8th module added: nav item, `#content_ie` container, scoped CSS, and the module's own IIFE+
+`FA.registerModule()` call; the shared header's module-list subtitle was also updated to include
+"Income & Expense"), this file. No existing module file (`insurance/index.html`,
+`loans/index.html`, `goals/index.html`, `networth/index.html`, `synthesis/index.html`,
+`portfolio/index.html`, `itrgenie/index.html`) was touched. `INDEX.md`/`MASTER_ROADMAP.md`
+deliberately NOT updated this session, per the task's explicit scope.
+
+## Review (2026-12-07, `financial-os-reviewer`) — two real bugs found, both fixed before commit
+Independent review scrutinized this module's actual new financial logic (not just merge
+mechanics, which were confirmed sound) and found two real, reproducible correctness gaps neither
+the builder's own "Known gap" section nor its verification caught:
+
+**1. Categories were matched by label string, not a stable id — a real "confidently wrong number"
+bug.** `guessCategory()` returned a category's `.label`, and every transaction stored that label
+directly. Renaming a category (an ordinary, unguarded edit the UI invites with no warning) left
+every transaction referencing the OLD label — the transaction log's `<select>` then silently fell
+back to showing "Uncategorized" (the browser's default when no `<option>` matches the stored
+value) while the actual stored value stayed the stale label, and because that stale value was
+still truthy, `computeMonthlyTotals()`'s uncategorized-spending filter (`!t.category`) did NOT
+count it as uncategorized — silently undercounting real uncategorized spending after any category
+rename or deletion. Reproduced live via completely ordinary use, not contrived storage editing.
+
+Fixed: `guessCategory()` now returns the category's stable `id`; every transaction stores
+`categoryId` (not `category`); both the staging table and transaction log `<select>`s use `c.id`
+as the option value and label text for display, so renaming a category's label now updates
+everywhere automatically with zero desync. Deleting a category now explicitly walks
+`data.transactions` and sets any matching `categoryId` to `null` (honestly Uncategorized), instead
+of leaving a dangling reference. Re-verified live: renamed "Groceries" → "Food & Dining" after
+categorizing a transaction — transaction log correctly shows the new name, uncategorized-spending
+signal correctly stays silent; deleted the category afterward — transaction correctly flips to
+Uncategorized and the signal correctly fires now that it's real.
+
+**2. No duplicate-transaction detection on paste/commit.** Pasting the identical statement line
+twice and confirming both times produced two separate transaction records with no warning,
+silently doubling counted income/expense for that line — the same gap class Loans' own EMI
+importer already has, but undisclosed here. Fixed: `isLikelyDuplicate()` matches on
+date+amount+type+description (case-insensitive) against existing transactions before committing a
+staged row; a match is skipped and disclosed in the confirmation feedback text (e.g. "1 row
+matched a transaction already in your log... and was not added again"), never silently dropped or
+silently double-counted. Re-verified live: re-pasting an identical line after the first commit
+correctly added 0 new transactions and stated why.
+
+**Left open, not fixed (review's own ranking: legitimate next-increment, not blocking)**: no row
+cap on the transaction log (unlike Portfolio's sold-lots table, which already collapses past a
+threshold in this same file) — measured linear render-time growth (~123ms at 500 rows, ~418ms at
+5,000), noticeable but not broken. Worth porting Portfolio's existing collapse pattern in a future
+session once real usage shows it matters.
+
+Full 8-module regression (ins→ln→gl→nw→syn→pf→itr→ie) re-run after both fixes: 0 console errors.
+
+Files touched: `/home/user/Financial-OS/financial-assistant/index.html`.
